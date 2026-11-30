@@ -9,6 +9,9 @@ use App\Enums\Accounting\AccountTypeCode;
 use App\Enums\Accounting\FiscalYearStatus;
 use App\Enums\Accounting\JournalEntryStatus;
 use App\Enums\Accounting\JournalType;
+use App\Enums\ExpenseStatus;
+use App\Events\Expense\ExpenseCancelled;
+use App\Events\Expense\ExpenseDeleted;
 use App\Models\Account;
 use App\Models\AccountingPeriod;
 use App\Models\Contact;
@@ -20,8 +23,11 @@ use App\Models\JournalEntry;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Accounting\AccountingSettingRegistry;
+use App\Services\Expense\ExpenseService;
 use Database\Seeders\AccountingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -421,5 +427,445 @@ class ExpenseAccountingTest extends TestCase
         $this->assertSame('2026-11-10', $expense->expense_date->toDateString());
         $this->assertSame('100.00', $expense->total);
         $this->assertSame('Original', $expense->items->first()->description);
+    }
+
+    public function test_posting_expense_posts_existing_linked_journal_entry_preserving_id_and_number(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'description' => 'Office rent',
+                'amount' => '350.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        $originalEntry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+
+        $this->assertSame(JournalEntryStatus::Draft, $originalEntry->status);
+
+        $posted = app(ExpenseService::class)->postExpense($expense, $this->user);
+
+        $this->assertSame(ExpenseStatus::POSTED, $posted->status);
+        $this->assertSame($this->user->id, $posted->posted_by);
+        $this->assertNotNull($posted->posted_at);
+
+        $this->assertSame(
+            1,
+            JournalEntry::query()->where('source_type', 'expense')->where('source_id', $expenseId)->count()
+        );
+
+        $postedEntry = JournalEntry::query()->findOrFail($originalEntry->id);
+        $this->assertSame($originalEntry->id, $postedEntry->id);
+        $this->assertSame($originalEntry->entry_number, $postedEntry->entry_number);
+        $this->assertSame(JournalEntryStatus::Posted, $postedEntry->status);
+        $this->assertSame($this->user->id, $postedEntry->posted_by);
+        $this->assertNotNull($postedEntry->posted_at);
+    }
+
+    public function test_posting_expense_failure_rolls_back_expense_and_keeps_journal_entry_draft(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '100.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        // Close accounting period after expense creation
+        $this->period->update(['status' => AccountingPeriodStatus::Closed->value]);
+
+        try {
+            app(ExpenseService::class)->postExpense($expense, $this->user);
+            $this->fail('Expected ValidationException when accounting period is closed.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('accounting_period_id', $e->errors());
+        }
+
+        $freshExpense = Expense::query()->findOrFail($expenseId);
+        $this->assertSame(ExpenseStatus::DRAFT, $freshExpense->status);
+        $this->assertNull($freshExpense->posted_by);
+        $this->assertNull($freshExpense->posted_at);
+
+        $entry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+        $this->assertSame(JournalEntryStatus::Draft, $entry->status);
+    }
+
+    public function test_posting_expense_fails_when_linked_journal_entry_is_missing(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '100.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        // Remove linked journal entry directly to simulate missing entry
+        $entry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+        $entry->lines()->delete();
+        $entry->delete();
+
+        try {
+            app(ExpenseService::class)->postExpense($expense, $this->user);
+            $this->fail('Expected ValidationException when linked journal entry is missing.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('journal_entry', $e->errors());
+        }
+
+        $freshExpense = Expense::query()->findOrFail($expenseId);
+        $this->assertSame(ExpenseStatus::DRAFT, $freshExpense->status);
+        $this->assertNull($freshExpense->posted_by);
+        $this->assertNull($freshExpense->posted_at);
+    }
+
+    public function test_posting_expense_rejects_already_posted_and_cancelled_expenses(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $service = app(ExpenseService::class);
+
+        $res1 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '100.00',
+            ]],
+        ])->assertCreated();
+
+        $postedExpense = Expense::query()->findOrFail((int) $res1->json('data.id'));
+        $service->postExpense($postedExpense, $this->user);
+
+        try {
+            $service->postExpense($postedExpense, $this->user);
+            $this->fail('Expected ValidationException when posting an already-posted expense.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+
+        $res2 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '75.00',
+            ]],
+        ])->assertCreated();
+
+        $cancelledExpense = Expense::query()->findOrFail((int) $res2->json('data.id'));
+        $service->cancelExpense($cancelledExpense, $this->user, 'No longer needed');
+
+        try {
+            $service->postExpense($cancelledExpense, $this->user);
+            $this->fail('Expected ValidationException when posting a cancelled expense.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+    }
+
+    public function test_cancelling_draft_expense_removes_linked_draft_journal_entry_and_lines(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '150.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        $entry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+
+        $cancelled = app(ExpenseService::class)->cancelExpense($expense, $this->user, 'Duplicate entry');
+
+        $this->assertSame(ExpenseStatus::CANCELLED, $cancelled->status);
+        $this->assertStringContainsString('Duplicate entry', (string) $cancelled->notes);
+        $this->assertDatabaseMissing('journal_entries', ['id' => $entry->id]);
+        $this->assertDatabaseMissing('journal_entry_lines', ['journal_entry_id' => $entry->id]);
+
+        // Duplicate cancellation is rejected
+        try {
+            app(ExpenseService::class)->cancelExpense($cancelled, $this->user);
+            $this->fail('Expected ValidationException when cancelling an already-cancelled expense.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+    }
+
+    public function test_cancelling_expense_rejects_posted_expense_and_rolls_back_when_linked_entry_is_posted(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $service = app(ExpenseService::class);
+
+        $res1 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '200.00',
+            ]],
+        ])->assertCreated();
+
+        $postedExpense = Expense::query()->findOrFail((int) $res1->json('data.id'));
+        $service->postExpense($postedExpense, $this->user);
+
+        $postedEntry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $postedExpense->id)
+            ->firstOrFail();
+
+        try {
+            $service->cancelExpense($postedExpense, $this->user);
+            $this->fail('Expected ValidationException when cancelling a posted expense.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+
+        $this->assertDatabaseHas('journal_entries', [
+            'id' => $postedEntry->id,
+            'status' => JournalEntryStatus::Posted->value,
+        ]);
+
+        // Even if Expense row is Draft, a Posted linked Journal Entry blocks cancellation and rolls back
+        $res2 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'notes' => 'Original note',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '220.00',
+            ]],
+        ])->assertCreated();
+
+        $draftWithPostedJe = Expense::query()->findOrFail((int) $res2->json('data.id'));
+        $linkedEntry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $draftWithPostedJe->id)
+            ->firstOrFail();
+        $linkedEntry->update([
+            'status' => JournalEntryStatus::Posted->value,
+            'posted_by' => $this->user->id,
+            'posted_at' => now(),
+        ]);
+
+        try {
+            $service->cancelExpense($draftWithPostedJe, $this->user, 'Should rollback');
+            $this->fail('Expected ValidationException when linked journal entry is posted.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+
+        $fresh = Expense::query()->findOrFail($draftWithPostedJe->id);
+        $this->assertSame(ExpenseStatus::DRAFT, $fresh->status);
+        $this->assertSame('Original note', $fresh->notes);
+        $this->assertDatabaseHas('journal_entries', [
+            'id' => $linkedEntry->id,
+            'status' => JournalEntryStatus::Posted->value,
+        ]);
+    }
+
+    public function test_cancelling_expense_rolls_back_on_unexpected_listener_failure(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'notes' => 'Keep intact',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '180.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        Event::listen(ExpenseCancelled::class, static function (): void {
+            throw new \RuntimeException('Simulated cancellation failure');
+        });
+
+        try {
+            app(ExpenseService::class)->cancelExpense($expense, $this->user, 'Should rollback');
+            $this->fail('Expected RuntimeException to trigger transaction rollback.');
+        } catch (\RuntimeException) {
+            // expected
+        }
+
+        $fresh = Expense::query()->findOrFail($expenseId);
+        $this->assertSame(ExpenseStatus::DRAFT, $fresh->status);
+        $this->assertSame('Keep intact', $fresh->notes);
+        $this->assertDatabaseHas('journal_entries', [
+            'source_type' => 'expense',
+            'source_id' => $expenseId,
+            'status' => JournalEntryStatus::Draft->value,
+        ]);
+    }
+
+    public function test_deleting_draft_expense_removes_linked_draft_journal_entry_and_leaves_no_orphans(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '95.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $entry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+
+        $this->deleteJson("/api/expenses/{$expenseId}")->assertOk();
+
+        $this->assertDatabaseMissing('expenses', ['id' => $expenseId]);
+        $this->assertDatabaseMissing('expense_items', ['expense_id' => $expenseId]);
+        $this->assertDatabaseMissing('journal_entries', ['id' => $entry->id]);
+        $this->assertDatabaseMissing('journal_entry_lines', ['journal_entry_id' => $entry->id]);
+    }
+
+    public function test_deleting_expense_with_posted_journal_entry_is_rejected_and_rolls_back(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '310.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        $entry = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId)
+            ->firstOrFail();
+        $entry->update([
+            'status' => JournalEntryStatus::Posted->value,
+            'posted_by' => $this->user->id,
+            'posted_at' => now(),
+        ]);
+
+        $this->deleteJson("/api/expenses/{$expenseId}")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        $this->assertDatabaseHas('expenses', ['id' => $expenseId]);
+        $this->assertDatabaseHas('journal_entries', [
+            'id' => $entry->id,
+            'status' => JournalEntryStatus::Posted->value,
+        ]);
+
+        // Also verify posted expense cannot be deleted via service or API
+        $expense->update([
+            'status' => ExpenseStatus::POSTED,
+            'posted_by' => $this->user->id,
+            'posted_at' => now(),
+        ]);
+
+        try {
+            app(ExpenseService::class)->deleteExpense($expense);
+            $this->fail('Expected ValidationException when deleting a posted expense.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+
+        $this->assertDatabaseHas('expenses', ['id' => $expenseId]);
+        $this->assertDatabaseHas('journal_entries', ['id' => $entry->id]);
+    }
+
+    public function test_deleting_expense_rolls_back_all_changes_on_failure(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '125.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        Event::listen(ExpenseDeleted::class, static function (): void {
+            throw new \RuntimeException('Simulated deletion failure');
+        });
+
+        try {
+            app(ExpenseService::class)->deleteExpense($expense);
+            $this->fail('Expected RuntimeException to trigger transaction rollback.');
+        } catch (\RuntimeException) {
+            // expected
+        }
+
+        $this->assertDatabaseHas('expenses', ['id' => $expenseId]);
+        $this->assertDatabaseHas('expense_items', ['expense_id' => $expenseId]);
+        $this->assertDatabaseHas('journal_entries', [
+            'source_type' => 'expense',
+            'source_id' => $expenseId,
+            'status' => JournalEntryStatus::Draft->value,
+        ]);
     }
 }
