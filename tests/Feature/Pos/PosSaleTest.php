@@ -201,7 +201,7 @@ class PosSaleTest extends TestCase
 
         $this->shift->refresh();
         $this->assertEquals('1000.00', $this->shift->expected_cash);
-        $this->assertEquals(0, PosShiftTransaction::query()->count());
+        $this->assertEquals(0, PosShiftTransaction::query()->where('type', PosShiftTransaction::TYPE_CASH_SALE)->count());
     }
 
     public function test_cash_payment_identified_by_type_not_display_name(): void
@@ -824,7 +824,7 @@ class PosSaleTest extends TestCase
 
         $this->assertSame(0, PosSale::query()->count());
         $this->assertSame(0, PosSaleItem::query()->count());
-        $this->assertSame(0, PosShiftTransaction::query()->count());
+        $this->assertSame(0, PosShiftTransaction::query()->where('type', PosShiftTransaction::TYPE_CASH_SALE)->count());
         $this->assertSame(0, InventoryDocument::query()->count());
         $this->assertSame(0, InventoryDocumentItem::query()->count());
         $this->assertSame(0, StockMovement::query()->count());
@@ -1029,7 +1029,7 @@ class PosSaleTest extends TestCase
         $this->assertSame($firstSale->invoice_number, $secondSale->invoice_number);
         $this->assertSame(1, PosSale::query()->count());
         $this->assertSame(1, PosSaleItem::query()->count());
-        $this->assertSame(1, PosShiftTransaction::query()->count());
+        $this->assertSame(1, PosShiftTransaction::query()->where('type', PosShiftTransaction::TYPE_CASH_SALE)->count());
         $this->assertSame(1, InventoryDocument::query()->count());
         $this->assertSame(1, StockMovement::query()->count());
 
@@ -1116,5 +1116,67 @@ class PosSaleTest extends TestCase
         $missingResp->assertUnprocessable();
         $missingResp->assertJsonValidationErrors('payment_method_id');
         $this->assertSame(0, PosSale::query()->count());
+    }
+
+    public function test_duplicate_product_lines_consolidate_when_compatible_and_reject_mismatches(): void
+    {
+        // 1. Compatible lines with decimal normalization (e.g., 150 vs '150.00', '5' vs '5.00') consolidate cleanly
+        $okResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => '1.000', 'unit_price' => 150, 'discount_type' => 'fixed', 'discount_value' => '5'],
+                ['product_id' => $this->product1->id, 'quantity' => '2.000', 'unit_price' => '150.00', 'discount_type' => 'fixed', 'discount_value' => '5.00'],
+                ['product_id' => $this->product2->id, 'quantity' => '1.000', 'unit_price' => '100.00'],
+            ],
+        ]);
+        $okResp->assertCreated();
+        $this->assertCount(2, $okResp->json('data.items'));
+
+        // 2. Different unit prices for same product -> rejected without creating sale or changing stock
+        $stockBefore = (string) WarehouseStock::query()
+            ->where('warehouse_id', $this->warehouse->id)
+            ->where('product_id', $this->product1->id)
+            ->value('quantity');
+
+        $diffPriceResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '150.00'],
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '140.00'],
+            ],
+        ]);
+        $diffPriceResp->assertUnprocessable()->assertJsonValidationErrors('items');
+
+        // 3. Same price, different discount value -> rejected
+        $diffDiscValResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '150.00', 'discount_type' => 'fixed', 'discount_value' => '5.00'],
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '150.00', 'discount_type' => 'fixed', 'discount_value' => '10.00'],
+            ],
+        ]);
+        $diffDiscValResp->assertUnprocessable()->assertJsonValidationErrors('items');
+
+        // 4. Same price, different discount type -> rejected
+        $diffDiscTypeResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '150.00', 'discount_type' => 'fixed', 'discount_value' => '5.00'],
+                ['product_id' => $this->product1->id, 'quantity' => 1, 'unit_price' => '150.00', 'discount_type' => 'percentage', 'discount_value' => '5.00'],
+            ],
+        ]);
+        $diffDiscTypeResp->assertUnprocessable()->assertJsonValidationErrors('items');
+
+        // Verify rejected payloads left no extra sales or stock changes
+        $this->assertSame(1, PosSale::query()->count());
+        $stockAfter = (string) WarehouseStock::query()
+            ->where('warehouse_id', $this->warehouse->id)
+            ->where('product_id', $this->product1->id)
+            ->value('quantity');
+        $this->assertSame($stockBefore, $stockAfter);
     }
 }

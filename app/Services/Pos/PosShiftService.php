@@ -63,6 +63,18 @@ class PosShiftService
                 'notes' => $notes,
             ]);
 
+            $tx = new PosShiftTransaction;
+            $tx->shift_id = $shift->id;
+            $tx->type = PosShiftTransactionType::OPENING_BALANCE->value;
+            $tx->amount = $opening;
+            $tx->pos_sale_id = null;
+            $tx->pos_return_id = null;
+            $tx->name = __('pos.messages.opening_balance_transaction');
+            $tx->description = $notes;
+            $tx->created_by = $user->id;
+            $tx->created_at = $shift->opened_at;
+            $tx->save();
+
             return $shift->setRelation('openedBy', $user);
         });
     }
@@ -102,23 +114,37 @@ class PosShiftService
             $actual = Decimal::fromNumeric($actualCash, Decimal::MONEY_SCALE);
             $difference = Decimal::sub($actual, $expectedCash, Decimal::MONEY_SCALE);
 
+            $closedAt = Carbon::now();
+
             $locked->update([
                 'expected_cash' => $expectedCash,
                 'actual_cash' => $actual,
                 'difference' => $difference,
                 'closed_by' => $user->id,
-                'closed_at' => Carbon::now(),
+                'closed_at' => $closedAt,
                 'notes' => $notes ?? $locked->notes,
             ]);
+
+            $tx = new PosShiftTransaction;
+            $tx->shift_id = $locked->id;
+            $tx->type = PosShiftTransactionType::CLOSING_BALANCE->value;
+            $tx->amount = $actual;
+            $tx->pos_sale_id = null;
+            $tx->pos_return_id = null;
+            $tx->name = __('pos.messages.closing_balance_transaction');
+            $tx->description = $notes;
+            $tx->created_by = $user->id;
+            $tx->created_at = $closedAt;
+            $tx->save();
 
             return $locked->setRelation('closedBy', $user);
         });
     }
 
     /**
-     * Record cash expense in an open shift.
+     * Record manual cash addition (cash_in) in an open shift.
      */
-    public function recordExpense(
+    public function recordCashIn(
         PosShift $shift,
         User $user,
         float|int|string $amount,
@@ -128,18 +154,18 @@ class PosShiftService
         return $this->recordCashTransaction(
             $shift,
             $user,
-            PosShiftTransactionType::EXPENSE,
+            PosShiftTransactionType::CASH_IN,
             $amount,
             $name,
             $description,
-            'مبلغ المصروف يجب أن يكون أكبر من الصفر.'
+            __('pos.errors.invalid_cash_movement_amount')
         );
     }
 
     /**
-     * Record cash withdrawal from an open shift.
+     * Record manual cash removal (cash_out) from an open shift.
      */
-    public function recordWithdrawal(
+    public function recordCashOut(
         PosShift $shift,
         User $user,
         float|int|string $amount,
@@ -149,11 +175,11 @@ class PosShiftService
         return $this->recordCashTransaction(
             $shift,
             $user,
-            PosShiftTransactionType::WITHDRAWAL,
+            PosShiftTransactionType::CASH_OUT,
             $amount,
             $name,
             $description,
-            'مبلغ السحب يجب أن يكون أكبر من الصفر.'
+            __('pos.errors.invalid_cash_movement_amount')
         );
     }
 
@@ -213,7 +239,7 @@ class PosShiftService
 
     /**
      * Calculate Expected Cash for a shift in a single grouped query:
-     * Expected Cash = Opening Balance + Cash Sales - Cash Returns - Expenses - Withdrawals
+     * Expected Cash = Opening Balance + Cash In + Cash Sales - Cash Out - Cash Returns
      */
     public function calculateExpectedCash(PosShift $shift): string
     {
@@ -225,7 +251,7 @@ class PosShiftService
     /**
      * Aggregate shift transaction amounts by type in a single SQL GROUP BY query.
      *
-     * @return array{cash_sale: string, cash_return: string, expense: string, withdrawal: string}
+     * @return array{opening_balance: string, cash_in: string, cash_out: string, cash_sale: string, cash_return: string}
      */
     protected function sumTransactionsByType(PosShift $shift): array
     {
@@ -235,24 +261,25 @@ class PosShiftService
             ->pluck('total', 'type');
 
         return [
+            PosShiftTransaction::TYPE_OPENING_BALANCE => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_OPENING_BALANCE] ?? 0),
+            PosShiftTransaction::TYPE_CASH_IN => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_CASH_IN] ?? 0),
+            PosShiftTransaction::TYPE_CASH_OUT => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_CASH_OUT] ?? 0),
             PosShiftTransaction::TYPE_CASH_SALE => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_CASH_SALE] ?? 0),
             PosShiftTransaction::TYPE_CASH_RETURN => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_CASH_RETURN] ?? 0),
-            PosShiftTransaction::TYPE_EXPENSE => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_EXPENSE] ?? 0),
-            PosShiftTransaction::TYPE_WITHDRAWAL => Decimal::fromNumeric($grouped[PosShiftTransaction::TYPE_WITHDRAWAL] ?? 0),
         ];
     }
 
     /**
-     * @param  array{cash_sale: string, cash_return: string, expense: string, withdrawal: string}  $totals
+     * @param  array{opening_balance?: string, cash_in: string, cash_out: string, cash_sale: string, cash_return: string}  $totals
      */
     protected function computeExpectedCash(string $openingBalance, array $totals): string
     {
         $opening = Decimal::fromNumeric($openingBalance, Decimal::MONEY_SCALE);
-        $subtotal = Decimal::add($opening, $totals[PosShiftTransaction::TYPE_CASH_SALE], Decimal::MONEY_SCALE);
-        $subtotal = Decimal::sub($subtotal, $totals[PosShiftTransaction::TYPE_CASH_RETURN], Decimal::MONEY_SCALE);
-        $subtotal = Decimal::sub($subtotal, $totals[PosShiftTransaction::TYPE_EXPENSE], Decimal::MONEY_SCALE);
+        $subtotal = Decimal::add($opening, $totals[PosShiftTransaction::TYPE_CASH_IN], Decimal::MONEY_SCALE);
+        $subtotal = Decimal::add($subtotal, $totals[PosShiftTransaction::TYPE_CASH_SALE], Decimal::MONEY_SCALE);
+        $subtotal = Decimal::sub($subtotal, $totals[PosShiftTransaction::TYPE_CASH_OUT], Decimal::MONEY_SCALE);
 
-        return Decimal::sub($subtotal, $totals[PosShiftTransaction::TYPE_WITHDRAWAL], Decimal::MONEY_SCALE);
+        return Decimal::sub($subtotal, $totals[PosShiftTransaction::TYPE_CASH_RETURN], Decimal::MONEY_SCALE);
     }
 
     /**

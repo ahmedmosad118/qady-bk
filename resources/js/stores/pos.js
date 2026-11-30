@@ -918,46 +918,46 @@ export const usePosStore = defineStore('pos', {
     },
 
     /**
-     * Record cash expense.
+     * Record manual cash-in movement.
      */
-    async recordExpense({ amount, name, description }) {
+    async recordCashIn({ amount, name, description }) {
       const notify = useNotificationStore();
       if (!this.activeShift) return { success: false };
 
       try {
-        await api.post(`/pos/shifts/${this.activeShift.id}/expenses`, {
+        await api.post(`/pos/shifts/${this.activeShift.id}/cash-in`, {
           amount: Number(amount),
           name: name.trim(),
           description: description?.trim() || null,
         });
 
-        notify.success(t('pos.store.expenseRecordedSuccess', { amount }));
+        notify.success(t('pos.store.cashInRecordedSuccess', { amount }));
         return { success: true };
       } catch (err) {
-        const msg = err.response?.data?.message || t('pos.store.expenseRecordFailed');
+        const msg = err.response?.data?.message || t('pos.store.cashInRecordFailed');
         notify.error(msg);
         return { success: false, message: msg };
       }
     },
 
     /**
-     * Record cash withdrawal.
+     * Record manual cash-out movement.
      */
-    async recordWithdrawal({ amount, name, description }) {
+    async recordCashOut({ amount, name, description }) {
       const notify = useNotificationStore();
       if (!this.activeShift) return { success: false };
 
       try {
-        await api.post(`/pos/shifts/${this.activeShift.id}/withdrawals`, {
+        await api.post(`/pos/shifts/${this.activeShift.id}/cash-out`, {
           amount: Number(amount),
           name: name.trim(),
           description: description?.trim() || null,
         });
 
-        notify.success(t('pos.store.withdrawalRecordedSuccess', { amount }));
+        notify.success(t('pos.store.cashOutRecordedSuccess', { amount }));
         return { success: true };
       } catch (err) {
-        const msg = err.response?.data?.message || t('pos.store.withdrawalRecordFailed');
+        const msg = err.response?.data?.message || t('pos.store.cashOutRecordFailed');
         notify.error(msg);
         return { success: false, message: msg };
       }

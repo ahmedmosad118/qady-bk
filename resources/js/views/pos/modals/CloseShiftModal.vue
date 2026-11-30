@@ -43,13 +43,13 @@
           <span>{{ $t('pos.modals.closeShift.cashReturns') }}</span>
           <b class="font-bold text-sm">-{{ formatMoney(summary?.cash_returns) }} {{ $t('common.currency') }}</b>
         </div>
-        <div class="flex justify-between py-2 border-b border-[var(--border)] text-red-600">
-          <span>{{ $t('pos.modals.closeShift.cashExpenses') }}</span>
-          <b class="font-bold text-sm">-{{ formatMoney(summary?.expenses) }} {{ $t('common.currency') }}</b>
+        <div class="flex justify-between py-2 border-b border-[var(--border)] text-emerald-600">
+          <span>{{ $t('pos.modals.closeShift.cashIn') }}</span>
+          <b class="font-bold text-sm">+{{ formatMoney(summary?.cash_in) }} {{ $t('common.currency') }}</b>
         </div>
         <div class="flex justify-between py-2 border-b border-[var(--border)] text-red-600">
-          <span>{{ $t('pos.modals.closeShift.cashWithdrawals') }}</span>
-          <b class="font-bold text-sm">-{{ formatMoney(summary?.withdrawals) }} {{ $t('common.currency') }}</b>
+          <span>{{ $t('pos.modals.closeShift.cashOut') }}</span>
+          <b class="font-bold text-sm">-{{ formatMoney(summary?.cash_out) }} {{ $t('common.currency') }}</b>
         </div>
         <div class="flex justify-between py-2 border-b border-[var(--border)]">
           <span class="text-[var(--muted)]">{{ $t('pos.modals.closeShift.openingBalance') }}</span>

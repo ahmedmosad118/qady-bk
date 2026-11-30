@@ -236,8 +236,8 @@ class PosReturnTest extends TestCase
         $this->shift->refresh();
         $this->assertEquals('1000.00', $this->shift->expected_cash);
 
-        // No cash transactions in shift
-        $this->assertEquals(0, PosShiftTransaction::query()->count());
+        // No cash_sale or cash_return transactions in shift
+        $this->assertEquals(0, PosShiftTransaction::query()->whereIn('type', ['cash_sale', 'cash_return'])->count());
     }
 
     public function test_pos_return_is_immutable(): void

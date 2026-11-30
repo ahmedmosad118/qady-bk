@@ -19,25 +19,25 @@
           type="button"
           :class="[
             'py-2.5 rounded-xl font-bold text-sm border-2 transition',
-            txType === 'expense'
+            txType === 'cash_in'
               ? 'border-[var(--crimson)] bg-[var(--soft)] text-[var(--crimson)]'
               : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)]'
           ]"
-          @click="txType = 'expense'"
+          @click="txType = 'cash_in'"
         >
-          {{ $t('pos.modals.expense.typeExpense') }}
+          {{ $t('pos.modals.expense.typeCashIn') }}
         </button>
         <button
           type="button"
           :class="[
             'py-2.5 rounded-xl font-bold text-sm border-2 transition',
-            txType === 'withdrawal'
+            txType === 'cash_out'
               ? 'border-[var(--crimson)] bg-[var(--soft)] text-[var(--crimson)]'
               : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)]'
           ]"
-          @click="txType = 'withdrawal'"
+          @click="txType = 'cash_out'"
         >
-          {{ $t('pos.modals.expense.typeWithdrawal') }}
+          {{ $t('pos.modals.expense.typeCashOut') }}
         </button>
       </div>
 
@@ -111,7 +111,7 @@ defineProps({
 
 const emit = defineEmits(['close', 'submit']);
 
-const txType = ref('expense');
+const txType = ref('cash_out');
 const amount = ref(null);
 const name = ref('');
 const description = ref('');

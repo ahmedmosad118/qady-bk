@@ -25,7 +25,7 @@ class PosSaleCalculator
 
     /**
      * Validate raw items and merge duplicate product lines into one line per product.
-     * The first occurrence of a product keeps its price/discount fields; quantities are summed.
+     * Rejects duplicate product lines with conflicting unit prices or discount configurations.
      *
      * @param  array<int, mixed>  $rawItems
      * @return array<int, array<string, mixed>> keyed by product_id
@@ -46,10 +46,25 @@ class PosSaleCalculator
             }
 
             $quantity = $this->parseQuantity($raw['quantity'] ?? null);
+            $normalizedPrice = $this->normalizeComparableUnitPrice($raw['unit_price'] ?? null);
+            $normalizedDiscount = $this->normalizeComparableDiscount(
+                $raw['discount_type'] ?? null,
+                $raw['discount_value'] ?? null
+            );
 
             if (isset($consolidated[$productId])) {
+                $existing = $consolidated[$productId];
+
+                if (! $this->unitPricesMatch($existing['_cmp_unit_price'], $normalizedPrice)) {
+                    throw $this->itemsError(__('pos.errors.duplicate_product_price_mismatch'));
+                }
+
+                if (! $this->discountsMatch($existing['_cmp_discount'], $normalizedDiscount)) {
+                    throw $this->itemsError(__('pos.errors.duplicate_product_discount_mismatch'));
+                }
+
                 $consolidated[$productId]['quantity'] = Decimal::add(
-                    $consolidated[$productId]['quantity'],
+                    $existing['quantity'],
                     $quantity,
                     Decimal::QUANTITY_SCALE
                 );
@@ -63,10 +78,91 @@ class PosSaleCalculator
                 'unit_price' => $raw['unit_price'] ?? null,
                 'discount_type' => $raw['discount_type'] ?? null,
                 'discount_value' => $raw['discount_value'] ?? null,
+                '_cmp_unit_price' => $normalizedPrice,
+                '_cmp_discount' => $normalizedDiscount,
             ];
         }
 
+        foreach ($consolidated as $productId => $line) {
+            unset($consolidated[$productId]['_cmp_unit_price'], $consolidated[$productId]['_cmp_discount']);
+        }
+
         return $consolidated;
+    }
+
+    protected function normalizeComparableUnitPrice(mixed $rawUnitPrice): ?string
+    {
+        if ($rawUnitPrice === null || $rawUnitPrice === '') {
+            return null;
+        }
+
+        $parsed = Decimal::parse($rawUnitPrice);
+        if ($parsed === null) {
+            throw $this->itemsError(__('pos.errors.invalid_unit_price'));
+        }
+
+        return Decimal::round($parsed, Decimal::MONEY_SCALE);
+    }
+
+    /**
+     * @return array{type: ?string, value: ?string}
+     */
+    protected function normalizeComparableDiscount(mixed $rawType, mixed $rawValue): array
+    {
+        $isBlankType = $rawType === null || (is_string($rawType) && trim($rawType) === '');
+        $type = $isBlankType ? null : (is_string($rawType) ? trim($rawType) : null);
+
+        if ($rawValue === null || $rawValue === '') {
+            return ['type' => null, 'value' => null];
+        }
+
+        $parsed = Decimal::parse($rawValue);
+        if ($parsed === null) {
+            throw ValidationException::withMessages([
+                'items' => [__('pos.errors.invalid_item_discount_value')],
+            ]);
+        }
+
+        $rounded = Decimal::round($parsed, Decimal::MONEY_SCALE);
+        if (Decimal::comp($rounded, '0.00', Decimal::MONEY_SCALE) === 0) {
+            return ['type' => null, 'value' => null];
+        }
+
+        return ['type' => $type, 'value' => $rounded];
+    }
+
+    protected function unitPricesMatch(?string $a, ?string $b): bool
+    {
+        if ($a === null && $b === null) {
+            return true;
+        }
+
+        if ($a === null || $b === null) {
+            return false;
+        }
+
+        return Decimal::comp($a, $b, Decimal::MONEY_SCALE) === 0;
+    }
+
+    /**
+     * @param  array{type: ?string, value: ?string}  $a
+     * @param  array{type: ?string, value: ?string}  $b
+     */
+    protected function discountsMatch(array $a, array $b): bool
+    {
+        if ($a['type'] !== $b['type']) {
+            return false;
+        }
+
+        if ($a['value'] === null && $b['value'] === null) {
+            return true;
+        }
+
+        if ($a['value'] === null || $b['value'] === null) {
+            return false;
+        }
+
+        return Decimal::comp($a['value'], $b['value'], Decimal::MONEY_SCALE) === 0;
     }
 
     /**

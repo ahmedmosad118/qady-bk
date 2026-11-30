@@ -97,9 +97,16 @@
               </div>
 
               <div class="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--border)]">
-                <span class="text-[11px] font-bold text-[var(--muted)] block">{{ $t('pos.shiftDetail.expensesWithdrawals') }}</span>
+                <span class="text-[11px] font-bold text-[var(--muted)] block">{{ $t('pos.shiftDetail.cashIn') }}</span>
+                <b class="text-base font-extrabold text-emerald-600 mt-1 block font-mono">
+                  +{{ Number(summary.cash_in || 0).toFixed(2) }} <span class="text-xs font-sans font-medium">{{ $t('common.currency') }}</span>
+                </b>
+              </div>
+
+              <div class="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--border)]">
+                <span class="text-[11px] font-bold text-[var(--muted)] block">{{ $t('pos.shiftDetail.cashOut') }}</span>
                 <b class="text-base font-extrabold text-[var(--text)] mt-1 block font-mono">
-                  -{{ (Number(summary.expenses || 0) + Number(summary.withdrawals || 0)).toFixed(2) }} <span class="text-xs font-sans font-medium text-[var(--muted)]">{{ $t('common.currency') }}</span>
+                  -{{ Number(summary.cash_out || 0).toFixed(2) }} <span class="text-xs font-sans font-medium text-[var(--muted)]">{{ $t('common.currency') }}</span>
                 </b>
               </div>
 
@@ -382,20 +389,25 @@ function txTypeLabel(type) {
 
 function txTypeBadge(type) {
   switch (type) {
+    case 'opening_balance': return 'bg-sky-500/10 text-sky-700 dark:text-sky-400';
+    case 'closing_balance': return 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-400';
+    case 'cash_in': return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
+    case 'cash_out': return 'bg-amber-500/10 text-amber-700 dark:text-amber-400';
     case 'cash_sale': return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
     case 'cash_return': return 'bg-rose-500/10 text-rose-700 dark:text-rose-400';
-    case 'expense': return 'bg-amber-500/10 text-amber-700 dark:text-amber-400';
-    case 'withdrawal': return 'bg-blue-500/10 text-blue-700 dark:text-blue-400';
     default: return 'bg-[var(--bar)] text-[var(--muted)]';
   }
 }
 
 function txSign(type) {
-  return type === 'cash_sale' ? '+' : '-';
+  if (type === 'closing_balance') return '';
+  return ['opening_balance', 'cash_in', 'cash_sale'].includes(type) ? '+' : '-';
 }
 
 function txAmountClass(type) {
-  return type === 'cash_sale' ? 'text-emerald-700 dark:text-emerald-400' : 'text-[var(--text)]';
+  return ['opening_balance', 'cash_in', 'cash_sale'].includes(type)
+    ? 'text-emerald-700 dark:text-emerald-400'
+    : 'text-[var(--text)]';
 }
 
 async function fetchShiftDetails() {

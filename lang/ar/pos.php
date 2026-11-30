@@ -9,6 +9,10 @@ return [
         'sale_created' => 'تم إنشاء وترحيل فاتورة البيع وخصم المخزون بنجاح.',
         'cash_sale_transaction' => 'مبيعات نقدية - فاتورة :invoice_number',
         'auto_goods_delivery_notes' => 'إذن تسليم مخزني تلقائي لفاتورة بيع نقطة البيع رقم: :invoice_number',
+        'opening_balance_transaction' => 'الرصيد الافتتاحي للوردية',
+        'closing_balance_transaction' => 'رصيد إغلاق الوردية الفعلي',
+        'cash_in_recorded' => 'تم تسجيل حركة الإيداع النقدي بنجاح.',
+        'cash_out_recorded' => 'تم تسجيل حركة السحب النقدي بنجاح.',
     ],
 
     'errors' => [
@@ -25,6 +29,9 @@ return [
         'product_not_found' => 'المنتج المطلوب (# :id) غير موجود.',
         'product_inactive' => "المنتج ':name' غير مفعل ولا يمكن بيعه.",
         'idempotency_payload_mismatch' => 'تم استخدام معرف الطلب (client_uuid) مسبقاً مع بيانات مختلفة.',
+        'duplicate_product_price_mismatch' => 'لا يمكن تكرار نفس الصنف في الفاتورة بأسعار بيع مختلفة.',
+        'duplicate_product_discount_mismatch' => 'لا يمكن تكرار نفس الصنف في الفاتورة بخصومات مختلفة.',
+        'invalid_cash_movement_amount' => 'مبلغ الحركة النقدية يجب أن يكون أكبر من الصفر.',
         'invalid_item_quantity' => 'الكمية لكل صنف يجب أن تكون رقمًا عشريًا صحيحًا أكبر من الصفر.',
         'invalid_unit_price' => 'سعر البيع للصنف يجب أن يكون رقمًا عشريًا غير سالب.',
         'negative_unit_price' => "سعر البيع للصنف ':product' لا يمكن أن يكون سالبًا.",

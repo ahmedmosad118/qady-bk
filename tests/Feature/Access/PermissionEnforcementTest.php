@@ -344,9 +344,9 @@ class PermissionEnforcementTest extends TestCase
             'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 100.00]],
         ])->assertCreated()->json('data.id');
 
-        // Manual cash expense & withdrawal fail without pos_shifts.manage_cash
-        $this->postJson("/api/pos/shifts/{$shiftId}/expenses", ['amount' => 10, 'name' => 'Tea'])->assertForbidden();
-        $this->postJson("/api/pos/shifts/{$shiftId}/withdrawals", ['amount' => 10, 'name' => 'Drop'])->assertForbidden();
+        // Manual cash-in & cash-out fail without pos_shifts.manage_cash
+        $this->postJson("/api/pos/shifts/{$shiftId}/cash-in", ['amount' => 10, 'name' => 'Float'])->assertForbidden();
+        $this->postJson("/api/pos/shifts/{$shiftId}/cash-out", ['amount' => 10, 'name' => 'Drop'])->assertForbidden();
 
         // Return creation fails without pos_returns.create
         $saleItemId = (int) PosSaleItem::query()->where('sale_id', $saleId)->value('id');
@@ -393,9 +393,9 @@ class PermissionEnforcementTest extends TestCase
         // 7. pos_shifts.manage_cash works independently on open shift owned by user
         $cashManager = $this->actingAsUserWithPermissions(['pos.sell', 'pos_shifts.manage_cash']);
         $cashShiftId = (int) $this->postJson('/api/pos/shifts', ['opening_balance' => 100])->assertCreated()->json('data.id');
-        $this->postJson("/api/pos/shifts/{$cashShiftId}/expenses", ['amount' => 15, 'name' => 'Supplies'])->assertCreated();
-        $this->postJson("/api/pos/shifts/{$cashShiftId}/withdrawals", ['amount' => 25, 'name' => 'Safe'])->assertCreated();
-        $this->postJson("/api/pos/shifts/{$cashShiftId}/close", ['actual_cash' => 60])->assertOk();
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/cash-in", ['amount' => 15, 'name' => 'Float'])->assertCreated();
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/cash-out", ['amount' => 25, 'name' => 'Safe'])->assertCreated();
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/close", ['actual_cash' => 90])->assertOk();
 
         // 8. User without viewing permissions cannot access viewing endpoints
         $this->actingAsUserWithPermissions(['products.view']);

@@ -7,8 +7,7 @@ namespace App\Http\Controllers\Api\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Pos\CloseShiftRequest;
 use App\Http\Requests\Pos\OpenShiftRequest;
-use App\Http\Requests\Pos\ShiftExpenseRequest;
-use App\Http\Requests\Pos\ShiftWithdrawalRequest;
+use App\Http\Requests\Pos\ShiftCashMovementRequest;
 use App\Models\PosShift;
 use App\Services\Pos\PosShiftService;
 use Illuminate\Http\JsonResponse;
@@ -29,7 +28,7 @@ class PosShiftController extends Controller implements HasMiddleware
     {
         return [
             new Middleware('can:manage,'.PosShift::class, only: ['store', 'close']),
-            new Middleware('can:manageCash,'.PosShift::class, only: ['recordExpense', 'recordWithdrawal']),
+            new Middleware('can:manageCash,'.PosShift::class, only: ['recordCashIn', 'recordCashOut']),
         ];
     }
 
@@ -146,13 +145,13 @@ class PosShiftController extends Controller implements HasMiddleware
     }
 
     /**
-     * Record cash expense from an open shift.
+     * Record manual cash addition (cash_in) in an open shift.
      */
-    public function recordExpense(ShiftExpenseRequest $request, PosShift $posShift): JsonResponse
+    public function recordCashIn(ShiftCashMovementRequest $request, PosShift $posShift): JsonResponse
     {
         $validated = $request->validated();
 
-        $tx = $this->shiftService->recordExpense(
+        $tx = $this->shiftService->recordCashIn(
             $posShift,
             $request->user(),
             $validated['amount'],
@@ -162,19 +161,19 @@ class PosShiftController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تسجيل المصروف النقدي بنجاح.',
+            'message' => __('pos.messages.cash_in_recorded'),
             'data' => $tx,
         ], 201);
     }
 
     /**
-     * Record cash withdrawal from an open shift.
+     * Record manual cash removal (cash_out) from an open shift.
      */
-    public function recordWithdrawal(ShiftWithdrawalRequest $request, PosShift $posShift): JsonResponse
+    public function recordCashOut(ShiftCashMovementRequest $request, PosShift $posShift): JsonResponse
     {
         $validated = $request->validated();
 
-        $tx = $this->shiftService->recordWithdrawal(
+        $tx = $this->shiftService->recordCashOut(
             $posShift,
             $request->user(),
             $validated['amount'],
@@ -184,7 +183,7 @@ class PosShiftController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تسجيل السحب النقدي بنجاح.',
+            'message' => __('pos.messages.cash_out_recorded'),
             'data' => $tx,
         ], 201);
     }

@@ -269,8 +269,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/pos/shifts/{pos_shift}/close', [PosShiftController::class, 'close']);
     Route::get('/pos/shifts/{pos_shift}/transactions', [PosShiftController::class, 'transactions']);
     Route::get('/pos/shifts/{pos_shift}/sales', [PosShiftController::class, 'sales']);
-    Route::post('/pos/shifts/{pos_shift}/expenses', [PosShiftController::class, 'recordExpense']);
-    Route::post('/pos/shifts/{pos_shift}/withdrawals', [PosShiftController::class, 'recordWithdrawal']);
+    Route::post('/pos/shifts/{pos_shift}/cash-in', [PosShiftController::class, 'recordCashIn']);
+    Route::post('/pos/shifts/{pos_shift}/cash-out', [PosShiftController::class, 'recordCashOut']);
 
     // POS Products & Barcode Search
     Route::get('/pos/products', [PosSaleController::class, 'products']);

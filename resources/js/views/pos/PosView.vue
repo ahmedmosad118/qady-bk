@@ -250,10 +250,10 @@ async function handleConfirmExpense({ type, amount, name, description }) {
   submittingExpense.value = true;
   try {
     let res;
-    if (type === 'expense') {
-      res = await posStore.recordExpense({ amount, name, description });
+    if (type === 'cash_in') {
+      res = await posStore.recordCashIn({ amount, name, description });
     } else {
-      res = await posStore.recordWithdrawal({ amount, name, description });
+      res = await posStore.recordCashOut({ amount, name, description });
     }
     if (res.success) {
       showExpenseModal.value = false;

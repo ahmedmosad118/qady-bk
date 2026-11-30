@@ -9,6 +9,10 @@ return [
         'sale_created' => 'POS sale invoice created, posted, and inventory deducted successfully.',
         'cash_sale_transaction' => 'Cash sale - Invoice :invoice_number',
         'auto_goods_delivery_notes' => 'Automatic goods delivery for POS sale invoice: :invoice_number',
+        'opening_balance_transaction' => 'Shift opening cash balance',
+        'closing_balance_transaction' => 'Shift closing cash count',
+        'cash_in_recorded' => 'Cash-in movement recorded successfully.',
+        'cash_out_recorded' => 'Cash-out movement recorded successfully.',
     ],
 
     'errors' => [
@@ -25,6 +29,9 @@ return [
         'product_not_found' => 'The requested product (#:id) was not found.',
         'product_inactive' => "Product ':name' is inactive and cannot be sold.",
         'idempotency_payload_mismatch' => 'The client_uuid has already been used with a different request payload.',
+        'duplicate_product_price_mismatch' => 'Duplicate product lines in the same invoice must have the same unit price.',
+        'duplicate_product_discount_mismatch' => 'Duplicate product lines in the same invoice must have the same discount configuration.',
+        'invalid_cash_movement_amount' => 'Cash movement amount must be greater than zero.',
         'invalid_item_quantity' => 'Each item quantity must be a valid decimal greater than zero.',
         'invalid_unit_price' => 'Item unit price must be a valid non-negative decimal.',
         'negative_unit_price' => "Selling price for product ':product' cannot be negative.",

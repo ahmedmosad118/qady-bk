@@ -37,13 +37,17 @@ class PosShiftTransaction extends Model
             ->useLogName('pos_shift_transaction');
     }
 
+    public const TYPE_OPENING_BALANCE = PosShiftTransactionType::OPENING_BALANCE->value;
+
+    public const TYPE_CLOSING_BALANCE = PosShiftTransactionType::CLOSING_BALANCE->value;
+
+    public const TYPE_CASH_IN = PosShiftTransactionType::CASH_IN->value;
+
+    public const TYPE_CASH_OUT = PosShiftTransactionType::CASH_OUT->value;
+
     public const TYPE_CASH_SALE = PosShiftTransactionType::CASH_SALE->value;
 
     public const TYPE_CASH_RETURN = PosShiftTransactionType::CASH_RETURN->value;
-
-    public const TYPE_EXPENSE = PosShiftTransactionType::EXPENSE->value;
-
-    public const TYPE_WITHDRAWAL = PosShiftTransactionType::WITHDRAWAL->value;
 
     public $timestamps = false;
 

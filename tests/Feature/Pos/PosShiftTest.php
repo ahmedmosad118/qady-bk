@@ -130,15 +130,15 @@ class PosShiftTest extends TestCase
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['shift_id']);
 
-        // Other user cannot record expense on shiftA
-        $this->postJson("/api/pos/shifts/{$shiftA->id}/expenses", [
+        // Other user cannot record cash-in on shiftA
+        $this->postJson("/api/pos/shifts/{$shiftA->id}/cash-in", [
             'amount' => 20.00,
-            'name' => 'مصروف غير مصرح',
+            'name' => 'إيداع غير مصرح',
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['shift']);
 
-        // Other user cannot record withdrawal on shiftA
-        $this->postJson("/api/pos/shifts/{$shiftA->id}/withdrawals", [
+        // Other user cannot record cash-out on shiftA
+        $this->postJson("/api/pos/shifts/{$shiftA->id}/cash-out", [
             'amount' => 50.00,
             'name' => 'سحب غير مصرح',
         ])->assertStatus(422)
@@ -151,70 +151,90 @@ class PosShiftTest extends TestCase
             ->assertJsonValidationErrors(['shift']);
     }
 
-    public function test_can_record_expense_and_withdrawal(): void
+    public function test_can_record_cash_in_and_cash_out_and_opening_balance_transaction(): void
     {
+        $zeroShift = $this->shiftService->openShift($this->actingAsSuperAdmin(), 0.00);
+        $this->assertDatabaseHas('pos_shift_transactions', [
+            'shift_id' => $zeroShift->id,
+            'type' => 'opening_balance',
+            'amount' => '0.00',
+        ]);
+
+        Sanctum::actingAs($this->user);
         $shift = $this->shiftService->openShift($this->user, 1000.00);
 
-        // Expense
-        $expResponse = $this->postJson("/api/pos/shifts/{$shift->id}/expenses", [
-            'amount' => 50.00,
-            'name' => 'شراء أدوات مكتبية',
-            'description' => 'أوراق وأقلام',
-        ]);
-        $expResponse->assertCreated();
         $this->assertDatabaseHas('pos_shift_transactions', [
             'shift_id' => $shift->id,
-            'type' => 'expense',
-            'amount' => '50.00',
-            'name' => 'شراء أدوات مكتبية',
+            'type' => 'opening_balance',
+            'amount' => '1000.00',
+        ]);
+        $this->assertSame(1, PosShiftTransaction::query()->where('shift_id', $shift->id)->where('type', 'opening_balance')->count());
+
+        // Cash In
+        $inResponse = $this->postJson("/api/pos/shifts/{$shift->id}/cash-in", [
+            'amount' => 250.00,
+            'name' => 'إيداع فكة',
+            'description' => 'تغذية الدرج',
+        ]);
+        $inResponse->assertCreated();
+        $this->assertDatabaseHas('pos_shift_transactions', [
+            'shift_id' => $shift->id,
+            'type' => 'cash_in',
+            'amount' => '250.00',
+            'name' => 'إيداع فكة',
         ]);
 
-        // Withdrawal
-        $withResponse = $this->postJson("/api/pos/shifts/{$shift->id}/withdrawals", [
+        // Cash Out
+        $outResponse = $this->postJson("/api/pos/shifts/{$shift->id}/cash-out", [
             'amount' => 150.00,
             'name' => 'سحب نقدي للخزينة',
-            'description' => 'إيداع بنكي جزئي',
+            'description' => 'توريد جزئي',
         ]);
-        $withResponse->assertCreated();
+        $outResponse->assertCreated();
         $this->assertDatabaseHas('pos_shift_transactions', [
             'shift_id' => $shift->id,
-            'type' => 'withdrawal',
+            'type' => 'cash_out',
             'amount' => '150.00',
             'name' => 'سحب نقدي للخزينة',
         ]);
 
-        // Expected cash should be: 1000 - 50 - 150 = 800.00
+        // Expected cash should be: 1000 + 250 - 150 = 1100.00 (opening_balance not double-counted)
         $shift->refresh();
-        $this->assertEquals('800.00', $shift->expected_cash);
+        $this->assertEquals('1100.00', $shift->expected_cash);
     }
 
     public function test_calculates_expected_cash_and_difference_upon_close(): void
     {
         $shift = $this->shiftService->openShift($this->user, 1000.00);
 
-        // Record expense 100 and withdrawal 200 => expected = 700
-        $this->shiftService->recordExpense($shift, $this->user, 100.00, 'ضيافة');
-        $this->shiftService->recordWithdrawal($shift, $this->user, 200.00, 'سحب');
+        // Record cash_in 100 and cash_out 300 => expected = 800
+        $this->shiftService->recordCashIn($shift, $this->user, 100.00, 'تغذية');
+        $this->shiftService->recordCashOut($shift, $this->user, 300.00, 'سحب');
 
-        // Close with actual cash = 650 (Shortage of 50 => difference = -50.00)
+        // Close with actual cash = 750 (Shortage of 50 => difference = -50.00)
         $response = $this->postJson("/api/pos/shifts/{$shift->id}/close", [
-            'actual_cash' => 650.00,
+            'actual_cash' => 750.00,
             'notes' => 'عجز 50 جنيه',
         ]);
 
         $response->assertOk();
         $response->assertJsonPath('success', true);
-        $response->assertJsonPath('data.expected_cash', '700.00');
-        $response->assertJsonPath('data.actual_cash', '650.00');
+        $response->assertJsonPath('data.expected_cash', '800.00');
+        $response->assertJsonPath('data.actual_cash', '750.00');
         $response->assertJsonPath('data.difference', '-50.00');
 
         $shift->refresh();
         $this->assertTrue($shift->isClosed());
-        $this->assertEquals('700.00', (string) $shift->expected_cash);
-        $this->assertEquals('650.00', (string) $shift->actual_cash);
+        $this->assertEquals('800.00', (string) $shift->expected_cash);
+        $this->assertEquals('750.00', (string) $shift->actual_cash);
         $this->assertEquals('-50.00', (string) $shift->difference);
         $this->assertNotNull($shift->closed_at);
         $this->assertEquals($this->user->id, $shift->closed_by);
+        $this->assertDatabaseHas('pos_shift_transactions', [
+            'shift_id' => $shift->id,
+            'type' => 'closing_balance',
+            'amount' => '750.00',
+        ]);
     }
 
     public function test_cannot_record_operations_on_closed_shift(): void
@@ -222,10 +242,10 @@ class PosShiftTest extends TestCase
         $shift = $this->shiftService->openShift($this->user, 500.00);
         $this->shiftService->closeShift($shift, $this->user, 500.00);
 
-        // Attempt expense on closed shift
-        $response = $this->postJson("/api/pos/shifts/{$shift->id}/expenses", [
+        // Attempt cash_out on closed shift
+        $response = $this->postJson("/api/pos/shifts/{$shift->id}/cash-out", [
             'amount' => 50.00,
-            'name' => 'مصروف بعد الإغلاق',
+            'name' => 'حركة بعد الإغلاق',
         ]);
         $response->assertStatus(422);
 
@@ -239,7 +259,7 @@ class PosShiftTest extends TestCase
     public function test_shift_transactions_are_immutable(): void
     {
         $shift = $this->shiftService->openShift($this->user, 500.00);
-        $tx = $this->shiftService->recordExpense($shift, $this->user, 40.00, 'فاتورة كهرباء');
+        $tx = $this->shiftService->recordCashOut($shift, $this->user, 40.00, 'فاتورة كهرباء');
 
         $this->expectException(LogicException::class);
         $tx->update(['amount' => '60.00']);
@@ -248,13 +268,13 @@ class PosShiftTest extends TestCase
     public function test_shift_transactions_cannot_be_deleted(): void
     {
         $shift = $this->shiftService->openShift($this->user, 500.00);
-        $tx = $this->shiftService->recordExpense($shift, $this->user, 40.00, 'فاتورة مياه');
+        $tx = $this->shiftService->recordCashOut($shift, $this->user, 40.00, 'فاتورة مياه');
 
         $this->expectException(LogicException::class);
         $tx->delete();
     }
 
-    public function test_shift_balances_expenses_withdrawals_and_sales_summary_use_exact_decimal_precision(): void
+    public function test_shift_balances_cash_in_cash_out_and_sales_summary_use_exact_decimal_precision(): void
     {
         $warehouse = Warehouse::query()->where('is_default', true)->firstOrFail();
         $cashMethod = PaymentMethod::query()->where('type', PaymentMethodType::CASH)->firstOrFail();
@@ -291,22 +311,22 @@ class PosShiftTest extends TestCase
             'items' => [['product_id' => $product->id, 'quantity' => '1.000', 'unit_price' => '33.33']],
         ], $this->user);
 
-        // Expense: '10.15', Withdrawal: '25.25' -> expected_cash = 1020.54 - 10.15 - 25.25 = 985.14
-        $this->shiftService->recordExpense($shift, $this->user, '10.15', 'إكرامية');
-        $this->shiftService->recordWithdrawal($shift, $this->user, '25.25', 'توريد جزئي');
+        // Cash In: '10.15', Cash Out: '25.25' -> expected_cash = 1020.54 + 10.15 - 25.25 = 1005.44
+        $this->shiftService->recordCashIn($shift, $this->user, '10.15', 'إيداع');
+        $this->shiftService->recordCashOut($shift, $this->user, '25.25', 'توريد جزئي');
 
-        // Close with actual_cash = '985.10' -> difference = 985.10 - 985.14 = -0.04
-        $closed = $this->shiftService->closeShift($shift, $this->user, '985.10');
+        // Close with actual_cash = '1005.40' -> difference = 1005.40 - 1005.44 = -0.04
+        $closed = $this->shiftService->closeShift($shift, $this->user, '1005.40');
         $summary = $this->shiftService->getShiftSummary($closed);
 
-        $this->assertSame('985.14', $summary['expected_cash']);
-        $this->assertSame('985.10', $summary['actual_cash']);
+        $this->assertSame('1005.44', $summary['expected_cash']);
+        $this->assertSame('1005.40', $summary['actual_cash']);
         $this->assertSame('-0.04', $summary['difference']);
         $this->assertSame('19.99', $summary['cash_sales']);
         $this->assertSame('33.33', $summary['visa_sales']);
         $this->assertSame('53.32', $summary['total_sales_amount']);
-        $this->assertSame('10.15', $summary['expenses']);
-        $this->assertSame('25.25', $summary['withdrawals']);
+        $this->assertSame('10.15', $summary['cash_in']);
+        $this->assertSame('25.25', $summary['cash_out']);
     }
 
     public function test_shift_summary_query_count_remains_constant_for_1_10_and_50_sales(): void
