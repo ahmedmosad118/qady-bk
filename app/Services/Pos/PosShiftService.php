@@ -29,6 +29,9 @@ class PosShiftService
     public function openShift(User $user, float|int|string $openingBalance = '0.00', ?string $notes = null): PosShift
     {
         return DB::transaction(function () use ($user, $openingBalance, $notes): PosShift {
+            // Lock the existing user row so concurrent openShift calls for the same user serialize even when 0 open shifts exist.
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
             $existingOpen = PosShift::query()
                 ->where('opened_by', $user->id)
                 ->open()

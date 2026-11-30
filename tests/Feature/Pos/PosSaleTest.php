@@ -1039,4 +1039,82 @@ class PosSaleTest extends TestCase
             ->value('quantity');
         $this->assertSame('8.000', (string) $stock);
     }
+
+    public function test_inactive_product_is_hidden_from_catalog_and_rejected_at_checkout(): void
+    {
+        $inactiveProduct = Product::factory()->create([
+            'name' => 'Inactive Book',
+            'barcode' => '9780000000999',
+            'selling_price' => 50.00,
+            'is_active' => false,
+        ]);
+
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $inactiveProduct->id,
+            'quantity' => '10.000',
+        ]);
+
+        // 1. Excluded from POS product catalog & barcode lookup
+        $catalogResp = $this->getJson('/api/pos/products?search=Inactive');
+        $catalogResp->assertOk();
+        $this->assertCount(0, $catalogResp->json('data'));
+
+        $lookupResp = $this->getJson('/api/pos/products/lookup?barcode=9780000000999');
+        $lookupResp->assertNotFound();
+
+        // 2. Rejected on direct checkout API request with zero partial records
+        $saleResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $inactiveProduct->id, 'quantity' => 1],
+            ],
+        ]);
+
+        $saleResp->assertUnprocessable();
+        $saleResp->assertJsonValidationErrors('items');
+        $this->assertSame(0, PosSale::query()->count());
+        $this->assertSame(0, InventoryDocument::query()->count());
+        $this->assertSame(0, StockMovement::query()->count());
+    }
+
+    public function test_inactive_and_nonexistent_payment_methods_are_rejected_at_checkout(): void
+    {
+        $inactiveMethod = PaymentMethod::query()->create([
+            'name' => 'Suspended Card',
+            'type' => PaymentMethodType::VISA,
+            'is_active' => false,
+        ]);
+
+        // 1. Inactive payment method excluded from POS payment methods list
+        $listResp = $this->getJson('/api/pos/payment-methods');
+        $listResp->assertOk();
+        $ids = collect($listResp->json('data'))->pluck('id')->all();
+        $this->assertNotContains($inactiveMethod->id, $ids);
+        $this->assertContains($this->cashMethod->id, $ids);
+
+        // 2. Inactive payment method rejected at checkout
+        $inactiveResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $inactiveMethod->id,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => 1],
+            ],
+        ]);
+        $inactiveResp->assertUnprocessable();
+        $inactiveResp->assertJsonValidationErrors('payment_method_id');
+
+        // 3. Nonexistent payment method rejected at checkout
+        $missingResp = $this->postJson('/api/pos/sales', [
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => 999999,
+            'items' => [
+                ['product_id' => $this->product1->id, 'quantity' => 1],
+            ],
+        ]);
+        $missingResp->assertUnprocessable();
+        $missingResp->assertJsonValidationErrors('payment_method_id');
+        $this->assertSame(0, PosSale::query()->count());
+    }
 }

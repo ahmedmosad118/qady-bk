@@ -71,6 +71,8 @@ class PosReturnService
         if ($clientUuid !== null) {
             $existing = $this->findReturnByClientUuid($clientUuid);
             if ($existing) {
+                $this->assertReturnPayloadMatches($existing, $data);
+
                 return $existing;
             }
 
@@ -79,6 +81,8 @@ class PosReturnService
             return $lock->block(15, function () use ($data, $user, $clientUuid): PosReturn {
                 $existing = $this->findReturnByClientUuid($clientUuid);
                 if ($existing) {
+                    $this->assertReturnPayloadMatches($existing, $data);
+
                     return $existing;
                 }
 
@@ -95,6 +99,66 @@ class PosReturnService
             ->where('client_uuid', $clientUuid)
             ->with(self::RETURN_RELATIONS)
             ->first();
+    }
+
+    /**
+     * Ensure a retried client_uuid carries the same logical business payload as the persisted return.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function assertReturnPayloadMatches(PosReturn $existing, array $data): void
+    {
+        if (
+            (int) $existing->shift_id !== (int) ($data['shift_id'] ?? 0)
+            || (int) $existing->pos_sale_id !== (int) ($data['pos_sale_id'] ?? 0)
+            || trim((string) ($existing->notes ?? '')) !== trim((string) ($data['notes'] ?? ''))
+        ) {
+            $this->throwIdempotencyMismatch();
+        }
+
+        $rawItems = is_array($data['items'] ?? null) ? $data['items'] : [];
+        $incomingBySaleItemId = [];
+        foreach ($rawItems as $raw) {
+            if (! is_array($raw)) {
+                $this->throwIdempotencyMismatch();
+            }
+            $saleItemId = (int) ($raw['pos_sale_item_id'] ?? 0);
+            $parsedQty = Decimal::parse($raw['quantity'] ?? null);
+            if ($saleItemId <= 0 || $parsedQty === null) {
+                $this->throwIdempotencyMismatch();
+            }
+            $qty = Decimal::round($parsedQty, Decimal::QUANTITY_SCALE);
+            $incomingBySaleItemId[$saleItemId] = isset($incomingBySaleItemId[$saleItemId])
+                ? Decimal::add($incomingBySaleItemId[$saleItemId], $qty, Decimal::QUANTITY_SCALE)
+                : $qty;
+        }
+
+        $existingBySaleItemId = [];
+        foreach ($existing->items as $item) {
+            $saleItemId = (int) $item->pos_sale_item_id;
+            $qty = Decimal::fromNumeric($item->quantity, Decimal::QUANTITY_SCALE);
+            $existingBySaleItemId[$saleItemId] = isset($existingBySaleItemId[$saleItemId])
+                ? Decimal::add($existingBySaleItemId[$saleItemId], $qty, Decimal::QUANTITY_SCALE)
+                : $qty;
+        }
+
+        if (count($incomingBySaleItemId) !== count($existingBySaleItemId)) {
+            $this->throwIdempotencyMismatch();
+        }
+
+        foreach ($incomingBySaleItemId as $saleItemId => $incomingQty) {
+            if (! isset($existingBySaleItemId[$saleItemId])
+                || Decimal::comp($incomingQty, $existingBySaleItemId[$saleItemId], Decimal::QUANTITY_SCALE) !== 0) {
+                $this->throwIdempotencyMismatch();
+            }
+        }
+    }
+
+    protected function throwIdempotencyMismatch(): never
+    {
+        throw ValidationException::withMessages([
+            'client_uuid' => [__('pos.errors.idempotency_payload_mismatch')],
+        ]);
     }
 
     /**
@@ -188,7 +252,15 @@ class PosReturnService
                 }
 
                 $saleItemsById = $saleItems->keyBy('id');
-                $returnedByItemId = $this->sumReturnedQuantitiesBySaleItemIds($saleItemsById->keys()->all())->all();
+                $priorSummaryByItemId = $this->queryService->sumReturnedSummaryBySaleItemIds($saleItemsById->keys()->all());
+                $returnedByItemId = [];
+                $refundedByItemId = [];
+                $allocatedDiscountByItemId = [];
+                foreach ($priorSummaryByItemId as $itemId => $summary) {
+                    $returnedByItemId[$itemId] = $summary['quantity'];
+                    $refundedByItemId[$itemId] = $summary['refund_amount'];
+                    $allocatedDiscountByItemId[$itemId] = $summary['allocated_discount'];
+                }
 
                 $processedItems = [];
                 $totalRefundAmount = '0.00';
@@ -216,6 +288,8 @@ class PosReturnService
 
                     // Check remaining returnable quantity across all prior returns using BCMath
                     $alreadyReturnedStr = Decimal::fromNumeric($returnedByItemId[$saleItem->id] ?? 0, Decimal::QUANTITY_SCALE);
+                    $alreadyRefundedStr = Decimal::fromNumeric($refundedByItemId[$saleItem->id] ?? 0, Decimal::MONEY_SCALE);
+                    $alreadyAllocatedDiscountStr = Decimal::fromNumeric($allocatedDiscountByItemId[$saleItem->id] ?? 0, Decimal::MONEY_SCALE);
                     $origQtyStr = Decimal::fromNumeric($saleItem->quantity, Decimal::QUANTITY_SCALE);
                     $remainingQtyStr = Decimal::max(
                         '0.000',
@@ -232,12 +306,21 @@ class PosReturnService
                         ]);
                     }
 
-                    // Track cumulative returned quantity in case same sale item appears twice in payload
-                    $returnedByItemId[$saleItem->id] = Decimal::add($alreadyReturnedStr, $reqQtyStr, Decimal::QUANTITY_SCALE);
-
-                    $lineCalc = $this->calculator->calculateLine($saleItem, $reqQtyStr, $origQtyStr);
+                    $lineCalc = $this->calculator->calculateLine(
+                        $saleItem,
+                        $reqQtyStr,
+                        $origQtyStr,
+                        $remainingQtyStr,
+                        $alreadyRefundedStr,
+                        $alreadyAllocatedDiscountStr
+                    );
                     $lineRefund = $lineCalc['refund_amount'];
                     $lineAllocatedDiscount = $lineCalc['allocated_discount'];
+
+                    // Track cumulative returned quantity, refund, and discount in case same sale item appears twice in payload
+                    $returnedByItemId[$saleItem->id] = Decimal::add($alreadyReturnedStr, $reqQtyStr, Decimal::QUANTITY_SCALE);
+                    $refundedByItemId[$saleItem->id] = Decimal::add($alreadyRefundedStr, $lineRefund, Decimal::MONEY_SCALE);
+                    $allocatedDiscountByItemId[$saleItem->id] = Decimal::add($alreadyAllocatedDiscountStr, $lineAllocatedDiscount, Decimal::MONEY_SCALE);
 
                     $totalRefundAmount = Decimal::add($totalRefundAmount, $lineRefund, Decimal::MONEY_SCALE);
 
@@ -317,14 +400,28 @@ class PosReturnService
                     'approved_at' => $now,
                 ]);
 
-                InventoryDocumentItem::query()->insert(array_map(static fn (array $itemRow): array => [
-                    'inventory_document_id' => $invDoc->id,
-                    'product_id' => $itemRow['product_id'],
-                    'quantity' => $itemRow['quantity'],
-                    'notes' => null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ], $processedItems));
+                $invDocItemsByProduct = [];
+                foreach ($processedItems as $itemRow) {
+                    $productId = (int) $itemRow['product_id'];
+                    $qty = (string) $itemRow['quantity'];
+                    $invDocItemsByProduct[$productId] = isset($invDocItemsByProduct[$productId])
+                        ? Decimal::add($invDocItemsByProduct[$productId], $qty, Decimal::QUANTITY_SCALE)
+                        : $qty;
+                }
+
+                $invDocItemRows = [];
+                foreach ($invDocItemsByProduct as $productId => $qty) {
+                    $invDocItemRows[] = [
+                        'inventory_document_id' => $invDoc->id,
+                        'product_id' => $productId,
+                        'quantity' => $qty,
+                        'notes' => null,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+
+                InventoryDocumentItem::query()->insert($invDocItemRows);
 
                 $postedDoc = $this->invWorkflowService->post($invDoc, $user, false);
 
@@ -334,6 +431,8 @@ class PosReturnService
             if ($clientUuid !== null && str_contains($e->getMessage(), 'client_uuid')) {
                 $existing = $this->findReturnByClientUuid($clientUuid);
                 if ($existing) {
+                    $this->assertReturnPayloadMatches($existing, $data);
+
                     return $existing;
                 }
             }

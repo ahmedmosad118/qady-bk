@@ -688,4 +688,163 @@ class PosReturnTest extends TestCase
         $noDefaultResp->assertStatus(422);
         $noDefaultResp->assertJsonValidationErrors('warehouse');
     }
+
+    public function test_full_return_in_one_operation(): void
+    {
+        $product = Product::factory()->create(['selling_price' => 20.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $product->id,
+            'quantity' => '10.000',
+        ]);
+
+        $sale = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 3, 'unit_price' => 20.00]],
+        ], $this->user);
+
+        $saleItem = $sale->items()->firstOrFail();
+
+        $ret = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 3]],
+        ], $this->user);
+
+        $this->assertSame('60.00', (string) $ret->total_returned);
+        $this->assertSame('0.000', $saleItem->fresh()->returnableQuantity());
+    }
+
+    public function test_multiple_equal_partial_returns_never_over_refund_or_lose_cents(): void
+    {
+        // Case A: 20.00 net for 3 units (naive rounding: 6.67 * 3 = 20.01 over-refund!)
+        $productA = Product::factory()->create(['selling_price' => 10.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $productA->id,
+            'quantity' => '10.000',
+        ]);
+
+        $saleA = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 10.00,
+            'items' => [['product_id' => $productA->id, 'quantity' => 3, 'unit_price' => 10.00]],
+        ], $this->user);
+        $itemA = $saleA->items()->firstOrFail();
+
+        $r1 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleA->id,
+            'items' => [['pos_sale_item_id' => $itemA->id, 'quantity' => 1]],
+        ], $this->user);
+        $r2 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleA->id,
+            'items' => [['pos_sale_item_id' => $itemA->id, 'quantity' => 1]],
+        ], $this->user);
+        $r3 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleA->id,
+            'items' => [['pos_sale_item_id' => $itemA->id, 'quantity' => 1]],
+        ], $this->user);
+
+        $this->assertSame('6.67', (string) $r1->total_returned);
+        $this->assertSame('6.67', (string) $r2->total_returned);
+        $this->assertSame('6.66', (string) $r3->total_returned);
+
+        $totalRefundedA = PosReturn::query()->where('pos_sale_id', $saleA->id)->sum('total_returned');
+        $this->assertSame('20.00', number_format((float) $totalRefundedA, 2, '.', ''));
+
+        // Case B: 10.00 net for 3 units (naive rounding: 3.33 * 3 = 9.99 under-refund!)
+        $productB = Product::factory()->create(['selling_price' => 5.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $productB->id,
+            'quantity' => '10.000',
+        ]);
+
+        $saleB = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 5.00,
+            'items' => [['product_id' => $productB->id, 'quantity' => 3, 'unit_price' => 5.00]],
+        ], $this->user);
+        $itemB = $saleB->items()->firstOrFail();
+
+        $b1 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleB->id,
+            'items' => [['pos_sale_item_id' => $itemB->id, 'quantity' => 1]],
+        ], $this->user);
+        $b2 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleB->id,
+            'items' => [['pos_sale_item_id' => $itemB->id, 'quantity' => 1]],
+        ], $this->user);
+        $b3 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $saleB->id,
+            'items' => [['pos_sale_item_id' => $itemB->id, 'quantity' => 1]],
+        ], $this->user);
+
+        $this->assertSame('3.33', (string) $b1->total_returned);
+        $this->assertSame('3.33', (string) $b2->total_returned);
+        $this->assertSame('3.34', (string) $b3->total_returned);
+
+        $totalRefundedB = PosReturn::query()->where('pos_sale_id', $saleB->id)->sum('total_returned');
+        $this->assertSame('10.00', number_format((float) $totalRefundedB, 2, '.', ''));
+    }
+
+    public function test_unequal_partial_returns_and_multiple_lines_same_sale_item_reconcile_exact_total(): void
+    {
+        $product = Product::factory()->create(['selling_price' => 10.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $product->id,
+            'quantity' => '10.000',
+        ]);
+
+        // Net total = 50.00 - 10.00 = 40.00 for 5 units
+        $sale = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 10.00,
+            'items' => [['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 10.00]],
+        ], $this->user);
+        $saleItem = $sale->items()->firstOrFail();
+
+        // Unequal return 1: qty 2
+        $r1 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 2]],
+        ], $this->user);
+        $this->assertSame('16.00', (string) $r1->total_returned);
+
+        // Multiple lines referencing the same sale item in one request (1 + 2 = 3 remaining)
+        $r2 = $this->returnService->processReturn([
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [
+                ['pos_sale_item_id' => $saleItem->id, 'quantity' => 1],
+                ['pos_sale_item_id' => $saleItem->id, 'quantity' => 2],
+            ],
+        ], $this->user);
+        $this->assertSame('24.00', (string) $r2->total_returned);
+        $this->assertSame('0.000', $saleItem->fresh()->returnableQuantity());
+
+        // Attempting to return any more must fail
+        $overResp = $this->postJson('/api/pos/returns', [
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 0.001]],
+        ]);
+        $overResp->assertUnprocessable();
+        $overResp->assertJsonValidationErrors('items');
+    }
 }

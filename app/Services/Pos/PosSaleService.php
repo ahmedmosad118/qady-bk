@@ -83,12 +83,21 @@ class PosSaleService
 
         // Fast path without locking for already-synced retries.
         if ($existing = $this->findSaleByClientUuid($clientUuid)) {
+            $this->assertSalePayloadMatches($existing, $data);
+
             return $existing;
         }
 
         return Cache::lock('pos_sale_uuid_'.$clientUuid, self::CLIENT_UUID_LOCK_SECONDS)
-            ->block(self::CLIENT_UUID_LOCK_SECONDS, fn (): PosSale => $this->findSaleByClientUuid($clientUuid)
-                ?? $this->executeSaleCreation($data, $user, $clientUuid));
+            ->block(self::CLIENT_UUID_LOCK_SECONDS, function () use ($data, $user, $clientUuid): PosSale {
+                if ($existing = $this->findSaleByClientUuid($clientUuid)) {
+                    $this->assertSalePayloadMatches($existing, $data);
+
+                    return $existing;
+                }
+
+                return $this->executeSaleCreation($data, $user, $clientUuid);
+            });
     }
 
     /**
@@ -252,9 +261,14 @@ class PosSaleService
                 return $this->hydrateSale($sale, $shift, $paymentMethod, $customer, $user, $products, $document);
             });
         } catch (QueryException $e) {
-            // Lost a race on the client_uuid unique index: return the winner's sale.
+            // Lost a race on the client_uuid unique index: return the winner's sale if payload matches.
             if ($clientUuid !== null && str_contains($e->getMessage(), 'client_uuid')) {
-                return $this->findSaleByClientUuid($clientUuid) ?? throw $e;
+                $existing = $this->findSaleByClientUuid($clientUuid);
+                if ($existing !== null) {
+                    $this->assertSalePayloadMatches($existing, $data);
+
+                    return $existing;
+                }
             }
 
             throw $e;
@@ -267,6 +281,120 @@ class PosSaleService
             ->where('client_uuid', $clientUuid)
             ->with(self::SALE_RELATIONS)
             ->first();
+    }
+
+    /**
+     * Ensure a retried client_uuid carries the same logical business payload as the persisted sale.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function assertSalePayloadMatches(PosSale $existing, array $data): void
+    {
+        $incomingCustomerId = isset($data['customer_id']) && $data['customer_id'] !== '' ? (int) $data['customer_id'] : null;
+        $existingCustomerId = $existing->customer_id !== null ? (int) $existing->customer_id : null;
+
+        if (
+            (int) $existing->shift_id !== (int) ($data['shift_id'] ?? 0)
+            || $existingCustomerId !== $incomingCustomerId
+            || (int) $existing->payment_method_id !== (int) ($data['payment_method_id'] ?? 0)
+            || trim((string) ($existing->notes ?? '')) !== trim((string) ($data['notes'] ?? ''))
+            || ! $this->discountMatches(
+                $existing->invoice_discount_type,
+                $existing->invoice_discount_value,
+                $existing->invoice_discount_amount,
+                $data['invoice_discount_type'] ?? null,
+                $data['invoice_discount_value'] ?? null
+            )
+        ) {
+            $this->throwIdempotencyMismatch();
+        }
+
+        $incomingLines = $this->calculator->consolidateItems(is_array($data['items'] ?? null) ? $data['items'] : []);
+        $existingItems = $existing->items->keyBy('product_id');
+
+        if (count($incomingLines) !== $existingItems->count()) {
+            $this->throwIdempotencyMismatch();
+        }
+
+        foreach ($incomingLines as $productId => $line) {
+            /** @var PosSaleItem|null $existingItem */
+            $existingItem = $existingItems->get($productId);
+            if ($existingItem === null) {
+                $this->throwIdempotencyMismatch();
+            }
+
+            $incomingQty = Decimal::fromNumeric($line['quantity'], Decimal::QUANTITY_SCALE);
+            $existingQty = Decimal::fromNumeric($existingItem->quantity, Decimal::QUANTITY_SCALE);
+            if (Decimal::comp($incomingQty, $existingQty, Decimal::QUANTITY_SCALE) !== 0) {
+                $this->throwIdempotencyMismatch();
+            }
+
+            $rawUnitPrice = $line['unit_price'] ?? null;
+            if ($rawUnitPrice !== null && $rawUnitPrice !== '') {
+                $parsedPrice = Decimal::parse($rawUnitPrice);
+                if ($parsedPrice === null) {
+                    $this->throwIdempotencyMismatch();
+                }
+                $incomingPrice = Decimal::round($parsedPrice, Decimal::MONEY_SCALE);
+                $existingPrice = Decimal::fromNumeric($existingItem->unit_price, Decimal::MONEY_SCALE);
+                if (Decimal::comp($incomingPrice, $existingPrice, Decimal::MONEY_SCALE) !== 0) {
+                    $this->throwIdempotencyMismatch();
+                }
+            } else {
+                $existingPrice = Decimal::fromNumeric($existingItem->unit_price, Decimal::MONEY_SCALE);
+                $existingOrigPrice = Decimal::fromNumeric($existingItem->original_unit_price, Decimal::MONEY_SCALE);
+                if (Decimal::comp($existingPrice, $existingOrigPrice, Decimal::MONEY_SCALE) !== 0) {
+                    $this->throwIdempotencyMismatch();
+                }
+            }
+
+            if (! $this->discountMatches(
+                $existingItem->discount_type,
+                $existingItem->discount_value,
+                $existingItem->discount_amount,
+                $line['discount_type'] ?? null,
+                $line['discount_value'] ?? null
+            )) {
+                $this->throwIdempotencyMismatch();
+            }
+        }
+    }
+
+    protected function discountMatches(
+        ?string $existingType,
+        mixed $existingValue,
+        mixed $existingAmount,
+        mixed $rawIncomingType,
+        mixed $rawIncomingValue
+    ): bool {
+        $incomingVal = Decimal::parse($rawIncomingValue);
+        $incomingHasDiscount = $incomingVal !== null && Decimal::isPositive($incomingVal, Decimal::MONEY_SCALE);
+        $existingHasDiscount = Decimal::isPositive(Decimal::fromNumeric($existingAmount ?? 0, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE);
+
+        if (! $incomingHasDiscount && ! $existingHasDiscount) {
+            return true;
+        }
+
+        if ($incomingHasDiscount !== $existingHasDiscount) {
+            return false;
+        }
+
+        $incomingType = is_string($rawIncomingType) && trim($rawIncomingType) !== '' ? trim($rawIncomingType) : null;
+        if ($existingType !== $incomingType) {
+            return false;
+        }
+
+        $roundedIncoming = Decimal::round((string) $incomingVal, Decimal::MONEY_SCALE);
+        $roundedExisting = Decimal::fromNumeric($existingValue ?? 0, Decimal::MONEY_SCALE);
+
+        return Decimal::comp($roundedIncoming, $roundedExisting, Decimal::MONEY_SCALE) === 0;
+    }
+
+    protected function throwIdempotencyMismatch(): never
+    {
+        throw ValidationException::withMessages([
+            'client_uuid' => [__('pos.errors.idempotency_payload_mismatch')],
+        ]);
     }
 
     /**
@@ -294,10 +422,21 @@ class PosSaleService
 
     protected function resolvePaymentMethod(int $paymentMethodId): PaymentMethod
     {
-        return PaymentMethod::query()->find($paymentMethodId)
-            ?? throw ValidationException::withMessages([
+        $paymentMethod = PaymentMethod::query()->find($paymentMethodId);
+
+        if ($paymentMethod === null) {
+            throw ValidationException::withMessages([
                 'payment_method_id' => [__('pos.errors.payment_method_not_found')],
             ]);
+        }
+
+        if (! $paymentMethod->is_active) {
+            throw ValidationException::withMessages([
+                'payment_method_id' => [__('pos.errors.payment_method_inactive')],
+            ]);
+        }
+
+        return $paymentMethod;
     }
 
     /**

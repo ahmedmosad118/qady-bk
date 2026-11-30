@@ -7,10 +7,12 @@ namespace Tests\Feature\Pos;
 use App\Enums\PaymentMethodType;
 use App\Models\PaymentMethod;
 use App\Models\PosShift;
+use App\Models\PosShiftTransaction;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Services\Pos\PosReturnService;
 use App\Services\Pos\PosSaleService;
 use App\Services\Pos\PosShiftService;
 use Database\Seeders\PaymentMethodSeeder;
@@ -377,5 +379,58 @@ class PosShiftTest extends TestCase
             $queryCounts[100],
             'getShiftSummary query count must not grow between 50 and 100 sales.'
         );
+    }
+
+    public function test_shift_summary_loads_successfully_with_empty_and_non_empty_returns(): void
+    {
+        $warehouse = Warehouse::query()->where('is_default', true)->firstOrFail();
+        $cashMethod = PaymentMethod::query()->where('type', PaymentMethodType::CASH)->firstOrFail();
+        /** @var PosSaleService $saleService */
+        $saleService = app(PosSaleService::class);
+        /** @var PosReturnService $returnService */
+        $returnService = app(PosReturnService::class);
+
+        $product = Product::factory()->create([
+            'name' => 'Summary Return Book',
+            'selling_price' => 50.00,
+        ]);
+
+        WarehouseStock::query()->create([
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $product->id,
+            'quantity' => '10.000',
+        ]);
+
+        $shift = $this->shiftService->openShift($this->user, '100.00');
+
+        // 1. Empty return collection
+        $emptyResp = $this->getJson("/api/pos/shifts/{$shift->id}");
+        $emptyResp->assertOk();
+        $this->assertSame('0.00', $emptyResp->json('data.cash_returns'));
+
+        // 2. Non-empty return collection (triggers transactions.return eager loading with total_returned)
+        $sale = $saleService->createSale([
+            'shift_id' => $shift->id,
+            'payment_method_id' => $cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 50.00]],
+        ], $this->user);
+
+        $saleItem = $sale->items()->firstOrFail();
+
+        $returnService->processReturn([
+            'shift_id' => $shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 1]],
+        ], $this->user);
+
+        $withReturnResp = $this->getJson("/api/pos/shifts/{$shift->id}");
+        $withReturnResp->assertOk();
+        $this->assertSame('50.00', $withReturnResp->json('data.cash_returns'));
+        $this->assertSame('150.00', $withReturnResp->json('data.expected_cash'));
+
+        $txWithReturn = collect($withReturnResp->json('data.shift.transactions'))
+            ->firstWhere('type', PosShiftTransaction::TYPE_CASH_RETURN);
+        $this->assertNotNull($txWithReturn);
+        $this->assertSame('50.00', (string) data_get($txWithReturn, 'return.total_returned'));
     }
 }

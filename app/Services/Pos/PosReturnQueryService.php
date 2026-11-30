@@ -33,6 +33,36 @@ class PosReturnQueryService
     }
 
     /**
+     * Sum already-returned quantities, refunded amounts, and allocated discounts per pos_sale_item_id in one query.
+     *
+     * @param  array<int, int>  $saleItemIds
+     * @return Collection<int, array{quantity: string, refund_amount: string, allocated_discount: string}>
+     */
+    public function sumReturnedSummaryBySaleItemIds(array $saleItemIds): Collection
+    {
+        if ($saleItemIds === []) {
+            return collect();
+        }
+
+        return PosReturnItem::query()
+            ->whereIn('pos_sale_item_id', array_values(array_unique($saleItemIds)))
+            ->selectRaw(
+                'pos_sale_item_id, '.
+                'COALESCE(SUM(quantity), 0) as total_quantity, '.
+                'COALESCE(SUM(refund_amount), 0) as total_refund_amount, '.
+                'COALESCE(SUM(allocated_discount), 0) as total_allocated_discount'
+            )
+            ->groupBy('pos_sale_item_id')
+            ->get()
+            ->keyBy('pos_sale_item_id')
+            ->map(static fn (PosReturnItem $row): array => [
+                'quantity' => Decimal::fromNumeric($row->getAttribute('total_quantity') ?? 0, Decimal::QUANTITY_SCALE),
+                'refund_amount' => Decimal::fromNumeric($row->getAttribute('total_refund_amount') ?? 0, Decimal::MONEY_SCALE),
+                'allocated_discount' => Decimal::fromNumeric($row->getAttribute('total_allocated_discount') ?? 0, Decimal::MONEY_SCALE),
+            ]);
+    }
+
+    /**
      * Inspect returnable items for an existing sale invoice.
      *
      * @return array<string, mixed>

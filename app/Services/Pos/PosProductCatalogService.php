@@ -67,9 +67,11 @@ class PosProductCatalogService
     {
         $warehouseId = $this->warehouseResolver->resolve()->id;
 
-        return Product::query()->with([
-            'category:id,name',
-            'warehouseStocks' => fn ($q) => $q->where('warehouse_id', $warehouseId),
-        ]);
+        return Product::query()
+            ->active()
+            ->with([
+                'category:id,name',
+                'warehouseStocks' => fn ($q) => $q->where('warehouse_id', $warehouseId),
+            ]);
     }
 }

@@ -18,6 +18,7 @@ class PosPaymentMethodController extends Controller
         $this->authorize('viewAny', PaymentMethod::class);
 
         $methods = PaymentMethod::query()
+            ->where('is_active', true)
             ->with('account:id,code,name')
             ->orderBy('id', 'asc')
             ->get(['id', 'name', 'type', 'account_id']);

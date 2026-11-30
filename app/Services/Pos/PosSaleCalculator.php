@@ -27,7 +27,7 @@ class PosSaleCalculator
      * Validate raw items and merge duplicate product lines into one line per product.
      * The first occurrence of a product keeps its price/discount fields; quantities are summed.
      *
-     * @param array<int, mixed> $rawItems
+     * @param  array<int, mixed>  $rawItems
      * @return array<int, array<string, mixed>> keyed by product_id
      */
     public function consolidateItems(array $rawItems): array
@@ -58,10 +58,10 @@ class PosSaleCalculator
             }
 
             $consolidated[$productId] = [
-                'product_id'     => $productId,
-                'quantity'       => $quantity,
-                'unit_price'     => $raw['unit_price'] ?? null,
-                'discount_type'  => $raw['discount_type'] ?? null,
+                'product_id' => $productId,
+                'quantity' => $quantity,
+                'unit_price' => $raw['unit_price'] ?? null,
+                'discount_type' => $raw['discount_type'] ?? null,
                 'discount_value' => $raw['discount_value'] ?? null,
             ];
         }
@@ -72,8 +72,8 @@ class PosSaleCalculator
     /**
      * Compute line items, invoice discount, its allocation over lines and the grand total.
      *
-     * @param array<int, array<string, mixed>> $consolidatedItems output of consolidateItems()
-     * @param Collection<int, Product> $products keyed by product id
+     * @param  array<int, array<string, mixed>>  $consolidatedItems  output of consolidateItems()
+     * @param  Collection<int, Product>  $products  keyed by product id
      * @return array{
      *     items: array<int, array<string, mixed>>,
      *     subtotal: string,
@@ -103,11 +103,15 @@ class PosSaleCalculator
                 throw $this->itemsError(__('pos.errors.product_not_found', ['id' => $productId]));
             }
 
+            if (! $product->is_active) {
+                throw $this->itemsError(__('pos.errors.product_inactive', ['name' => $product->name]));
+            }
+
             $line = $this->calculateLine($itemData, $product);
 
-            $subtotal           = Decimal::add($subtotal, $line['subtotal'], Decimal::MONEY_SCALE);
+            $subtotal = Decimal::add($subtotal, $line['subtotal'], Decimal::MONEY_SCALE);
             $itemsDiscountTotal = Decimal::add($itemsDiscountTotal, $line['discount_amount'], Decimal::MONEY_SCALE);
-            $netItemsTotal      = Decimal::add($netItemsTotal, $line['total'], Decimal::MONEY_SCALE);
+            $netItemsTotal = Decimal::add($netItemsTotal, $line['total'], Decimal::MONEY_SCALE);
 
             $items[] = $line;
         }
@@ -122,18 +126,18 @@ class PosSaleCalculator
         );
 
         return [
-            'items'                   => $this->allocateInvoiceDiscount($items, $netItemsTotal, $invoiceDiscount['amount']),
-            'subtotal'                => $subtotal,
-            'items_discount_total'    => $itemsDiscountTotal,
-            'invoice_discount_type'   => $invoiceDiscount['type'],
-            'invoice_discount_value'  => $invoiceDiscount['value'],
+            'items' => $this->allocateInvoiceDiscount($items, $netItemsTotal, $invoiceDiscount['amount']),
+            'subtotal' => $subtotal,
+            'items_discount_total' => $itemsDiscountTotal,
+            'invoice_discount_type' => $invoiceDiscount['type'],
+            'invoice_discount_value' => $invoiceDiscount['value'],
             'invoice_discount_amount' => $invoiceDiscount['amount'],
-            'grand_total'             => Decimal::sub($netItemsTotal, $invoiceDiscount['amount'], Decimal::MONEY_SCALE),
+            'grand_total' => Decimal::sub($netItemsTotal, $invoiceDiscount['amount'], Decimal::MONEY_SCALE),
         ];
     }
 
     /**
-     * @param array<string, mixed> $itemData
+     * @param  array<string, mixed>  $itemData
      * @return array<string, mixed>
      */
     protected function calculateLine(array $itemData, Product $product): array
@@ -157,16 +161,16 @@ class PosSaleCalculator
         );
 
         return [
-            'product_id'          => $product->id,
-            'product_snapshot'    => $this->buildProductSnapshot($product),
-            'quantity'            => $quantity,
+            'product_id' => $product->id,
+            'product_snapshot' => $this->buildProductSnapshot($product),
+            'quantity' => $quantity,
             'original_unit_price' => $originalPrice,
-            'unit_price'          => $unitPrice,
-            'discount_type'       => $discount['type'],
-            'discount_value'      => $discount['value'],
-            'discount_amount'     => $discount['amount'],
-            'subtotal'            => $lineSubtotal,
-            'total'               => Decimal::sub($lineSubtotal, $discount['amount'], Decimal::MONEY_SCALE),
+            'unit_price' => $unitPrice,
+            'discount_type' => $discount['type'],
+            'discount_value' => $discount['value'],
+            'discount_amount' => $discount['amount'],
+            'subtotal' => $lineSubtotal,
+            'total' => Decimal::sub($lineSubtotal, $discount['amount'], Decimal::MONEY_SCALE),
         ];
     }
 
@@ -181,9 +185,9 @@ class PosSaleCalculator
         $attributes = $product->getAttributes();
 
         return [
-            'name'      => (string) $product->name,
-            'sku'       => isset($attributes['sku']) ? (string) $attributes['sku'] : null,
-            'barcode'   => $product->barcode !== null ? (string) $product->barcode : null,
+            'name' => (string) $product->name,
+            'sku' => isset($attributes['sku']) ? (string) $attributes['sku'] : null,
+            'barcode' => $product->barcode !== null ? (string) $product->barcode : null,
             'unit_name' => (string) ($attributes['unit_name'] ?? __('pos.unit_piece')),
         ];
     }
@@ -192,7 +196,7 @@ class PosSaleCalculator
      * Spread the invoice discount over lines proportionally to their totals.
      * The last line absorbs the rounding remainder so the allocations sum exactly to the discount.
      *
-     * @param array<int, array<string, mixed>> $items
+     * @param  array<int, array<string, mixed>>  $items
      * @return array<int, array<string, mixed>>
      */
     public function allocateInvoiceDiscount(array $items, string $netItemsTotal, string $invoiceDiscountAmount): array

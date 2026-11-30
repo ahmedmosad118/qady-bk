@@ -239,4 +239,90 @@ class PosIdempotencyTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    public function test_sale_client_uuid_rejects_different_product_quantity_or_financial_values(): void
+    {
+        $otherProduct = Product::factory()->create([
+            'name' => 'صحيح البخاري',
+            'selling_price' => 200.00,
+        ]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $otherProduct->id,
+            'quantity' => '20.000',
+        ]);
+
+        $uuid = (string) Str::uuid();
+        $basePayload = [
+            'client_uuid' => $uuid,
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product->id, 'quantity' => 2, 'unit_price' => 150.00],
+            ],
+        ];
+
+        $this->postJson('/api/pos/sales', $basePayload)->assertCreated();
+
+        // Different product with same UUID -> rejected
+        $diffProduct = $basePayload;
+        $diffProduct['items'] = [['product_id' => $otherProduct->id, 'quantity' => 2, 'unit_price' => 200.00]];
+        $this->postJson('/api/pos/sales', $diffProduct)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('client_uuid');
+
+        // Different quantity with same UUID -> rejected
+        $diffQty = $basePayload;
+        $diffQty['items'] = [['product_id' => $this->product->id, 'quantity' => 3, 'unit_price' => 150.00]];
+        $this->postJson('/api/pos/sales', $diffQty)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('client_uuid');
+
+        // Different financial value (unit_price / discount) with same UUID -> rejected
+        $diffPrice = $basePayload;
+        $diffPrice['items'] = [['product_id' => $this->product->id, 'quantity' => 2, 'unit_price' => 120.00]];
+        $this->postJson('/api/pos/sales', $diffPrice)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('client_uuid');
+
+        $this->assertSame(1, PosSale::query()->count());
+    }
+
+    public function test_return_client_uuid_rejects_different_payload(): void
+    {
+        $sale = $this->saleService->createSale([
+            'client_uuid' => (string) Str::uuid(),
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product->id, 'quantity' => 3, 'unit_price' => 150.00],
+            ],
+        ], $this->user);
+
+        $saleItem = $sale->items()->firstOrFail();
+        $returnUuid = (string) Str::uuid();
+
+        $baseReturn = [
+            'client_uuid' => $returnUuid,
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'items' => [
+                ['pos_sale_item_id' => $saleItem->id, 'quantity' => 1],
+            ],
+        ];
+
+        $this->postJson('/api/pos/returns', $baseReturn)->assertCreated();
+
+        // Exact retry succeeds
+        $this->postJson('/api/pos/returns', $baseReturn)->assertSuccessful();
+
+        // Different quantity with same UUID -> rejected
+        $diffReturn = $baseReturn;
+        $diffReturn['items'] = [['pos_sale_item_id' => $saleItem->id, 'quantity' => 2]];
+        $this->postJson('/api/pos/returns', $diffReturn)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('client_uuid');
+
+        $this->assertSame(1, PosReturn::query()->count());
+    }
 }

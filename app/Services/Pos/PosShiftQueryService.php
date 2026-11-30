@@ -127,7 +127,7 @@ class PosShiftQueryService
             'closedBy:id,name,email',
             'transactions.creator:id,name',
             'transactions.sale:id,invoice_number,grand_total',
-            'transactions.return:id,return_number,refund_amount',
+            'transactions.return:id,return_number,total_returned',
             'sales' => fn ($q) => $q->with([
                 'customer:id,name,phone',
                 'paymentMethod:id,name,type',
