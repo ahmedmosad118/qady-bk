@@ -67,11 +67,11 @@
           </span>
         </div>
 
-        <!-- Individual Price Input & Override -->
+        <!-- Individual Price Display / Override -->
         <div class="flex items-center gap-2 text-xs">
           <div class="flex items-center gap-1.5">
             <span class="text-[11px] font-bold text-[var(--muted)]">{{ $t('pos.priceLabel') }}</span>
-            <div class="relative flex items-center">
+            <div v-if="canOverridePrice" class="relative flex items-center">
               <input
                 :value="item.unit_price"
                 type="number"
@@ -84,6 +84,9 @@
               />
               <span class="absolute end-1.5 text-[10px] font-bold text-[var(--muted)] pointer-events-none">{{ $t('common.currency') }}</span>
             </div>
+            <span v-else class="font-mono font-bold text-xs text-[var(--text)]">
+              {{ formatMoney(item.unit_price) }} {{ $t('common.currency') }}
+            </span>
           </div>
 
           <!-- Savings / Price Difference Tag -->
@@ -173,7 +176,7 @@
       </div>
 
       <!-- Invoice Discount Row -->
-      <div class="flex items-center justify-between text-xs font-semibold pt-1">
+      <div v-if="canApplyInvoiceDiscount" class="flex items-center justify-between text-xs font-semibold pt-1">
         <span class="text-[var(--muted)]">{{ $t('pos.invoiceDiscount') }}</span>
         <div class="flex items-center gap-1.5">
           <!-- Discount Type Toggle -->
@@ -222,7 +225,7 @@
       </div>
 
       <!-- Invoice Discount Hint -->
-      <div v-if="posStore.cartInvoiceDiscountAmount > 0" class="text-[11px] font-bold text-[var(--ok)] text-end">
+      <div v-if="canApplyInvoiceDiscount && posStore.cartInvoiceDiscountAmount > 0" class="text-[11px] font-bold text-[var(--ok)] text-end">
         {{ discountHint }}
       </div>
 
@@ -234,6 +237,7 @@
 
       <!-- Checkout Button with F9 Shortcut -->
       <button
+        v-if="canSell"
         type="button"
         :disabled="!posStore.isOpenShift || posStore.cartLinesCount === 0"
         class="h-14 mt-1 rounded-2xl bg-[var(--crimson)] text-white text-lg font-black hover:opacity-95 transition flex items-center justify-center gap-2 shadow-lg shadow-[var(--crimson)]/20 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none"
@@ -268,6 +272,7 @@ const selectedCustomerOption = computed(() => {
   return cust ? { value: cust.id, label: cust.name, raw: cust } : null;
 });
 
+const canSell = computed(() => authStore.hasPermission('pos.sell'));
 const canOverridePrice = computed(() => authStore.hasPermission('pos.override_price'));
 const canApplyInvoiceDiscount = computed(() => authStore.hasPermission('pos.apply_invoice_discount'));
 

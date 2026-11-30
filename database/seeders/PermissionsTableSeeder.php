@@ -61,6 +61,16 @@ class PermissionsTableSeeder extends Seeder
             }
         }
 
+        // Safely retire obsolete permissions without disturbing unrelated role/user assignments.
+        Permission::query()
+            ->where('name', 'pos_shifts.manage')
+            ->get()
+            ->each(static function (Permission $obsolete): void {
+                $obsolete->roles()->detach();
+                $obsolete->users()->detach();
+                $obsolete->delete();
+            });
+
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

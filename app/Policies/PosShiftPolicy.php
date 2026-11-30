@@ -14,7 +14,6 @@ class PosShiftPolicy extends BasePolicy
     {
         return $this->canAny($user, [
             'pos_shifts.view',
-            'pos_shifts.manage',
             'pos.sell',
         ]);
     }
@@ -24,14 +23,13 @@ class PosShiftPolicy extends BasePolicy
         return $this->canAny($user, [
             'pos.sell',
             'pos_shifts.view',
-            'pos_shifts.manage',
             'pos_returns.create',
         ]);
     }
 
     public function manage(User $user): bool
     {
-        return $this->canAny($user, ['pos_shifts.manage', 'pos.sell']);
+        return $this->canAny($user, ['pos.sell']);
     }
 
     public function manageCash(User $user): bool

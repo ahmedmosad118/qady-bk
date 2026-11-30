@@ -68,8 +68,8 @@ class PermissionSeederTest extends TestCase
 
         $permissions = Permission::query()->ordered()->get();
 
-        $this->assertCount(85, $permissions);
-        $this->assertSame(85, $permissions->pluck('name')->unique()->count());
+        $this->assertCount(84, $permissions);
+        $this->assertSame(84, $permissions->pluck('name')->unique()->count());
         $this->assertTrue($permissions->every(static fn (Permission $p): bool => $p->guard_name === 'web'));
         $this->assertTrue($permissions->every(static fn (Permission $p): bool => ! empty($p->category) && ! empty($p->slug) && ! empty($p->module) && ! empty($p->module_name) && ! empty($p->action) && $p->sort_order > 0));
 
@@ -98,7 +98,7 @@ class PermissionSeederTest extends TestCase
         $this->assertNotNull($superAdmin);
         $this->assertTrue($superAdmin->isSuperAdmin());
         $this->assertTrue($superAdmin->isSystemRole());
-        $this->assertCount(85, $superAdmin->permissions);
+        $this->assertCount(84, $superAdmin->permissions);
 
         $this->assertTrue($admin->fresh()->isSuperAdmin());
         $this->assertTrue($admin->fresh()->hasRole('Super Admin'));
@@ -125,9 +125,9 @@ class PermissionSeederTest extends TestCase
     public function test_permissions_sync_artisan_command_succeeds(): void
     {
         $this->artisan('permissions:sync')
-            ->expectsOutputToContain('Synced permissions successfully (82 total permissions).')
+            ->expectsOutputToContain('Synced permissions successfully (81 total permissions).')
             ->assertSuccessful();
 
-        $this->assertSame(82, Permission::query()->count());
+        $this->assertSame(81, Permission::query()->count());
     }
 }

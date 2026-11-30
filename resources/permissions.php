@@ -54,7 +54,6 @@ $modules = [
         'prefix' => 'pos_shifts',
         'actions' => [
             'view',
-            'manage',
             'manage_cash',
         ],
     ],

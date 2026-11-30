@@ -180,7 +180,7 @@ const routes = [
         path: 'pos/shifts',
         name: 'pos.shifts',
         component: PosShiftsView,
-        meta: { titleKey: 'nav.posShifts', permission: ['pos_shifts.view', 'pos_shifts.manage'] },
+        meta: { titleKey: 'nav.posShifts', permission: 'pos_shifts.view' },
       },
       {
         path: 'publications',

@@ -49,7 +49,6 @@ class RolesTableSeeder extends Seeder
                     'pos_returns.view',
                     'pos_returns.create',
                     'pos_shifts.view',
-                    'pos_shifts.manage',
                     'pos_shifts.manage_cash',
                     'contacts.view',
                     'contacts.create',

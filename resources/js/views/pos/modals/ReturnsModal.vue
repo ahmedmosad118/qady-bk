@@ -99,8 +99,8 @@
                   <th class="p-2.5 text-center">{{ $t('pos.modals.returns.colPreviouslyReturned') }}</th>
                   <th class="p-2.5 text-center">{{ $t('pos.modals.returns.colAvailable') }}</th>
                   <th class="p-2.5 text-center">{{ $t('pos.modals.returns.colRefundRate') }}</th>
-                  <th class="p-2.5 text-center w-28">{{ $t('pos.modals.returns.colReturnQty') }}</th>
-                  <th class="p-2.5 text-end">{{ $t('pos.modals.returns.colRefundAmount') }}</th>
+                  <th v-if="canCreateReturn" class="p-2.5 text-center w-28">{{ $t('pos.modals.returns.colReturnQty') }}</th>
+                  <th v-if="canCreateReturn" class="p-2.5 text-end">{{ $t('pos.modals.returns.colRefundAmount') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-[var(--border)]">
@@ -117,7 +117,7 @@
                   <td class="p-2.5 text-center font-semibold">{{ item.already_returned_quantity }}</td>
                   <td class="p-2.5 text-center font-black text-[var(--crimson)]">{{ item.remaining_returnable_quantity }}</td>
                   <td class="p-2.5 text-center font-semibold">{{ formatMoney(item.net_paid_unit_price) }} {{ $t('common.currency') }}</td>
-                  <td class="p-2.5 text-center">
+                  <td v-if="canCreateReturn" class="p-2.5 text-center">
                     <input
                       v-if="item.can_return"
                       v-model.number="returnQuantities[item.pos_sale_item_id]"
@@ -129,7 +129,7 @@
                     />
                     <span v-else class="text-[var(--muted)]">{{ $t('pos.modals.returns.alreadyReturned') }}</span>
                   </td>
-                  <td class="p-2.5 text-end font-black">
+                  <td v-if="canCreateReturn" class="p-2.5 text-end font-black">
                     {{ formatMoney(calculateItemRefund(item)) }} {{ $t('common.currency') }}
                   </td>
                 </tr>
@@ -139,7 +139,7 @@
         </div>
 
         <!-- Total Refund Summary -->
-        <div class="flex items-center justify-between p-4 rounded-2xl bg-[var(--soft)] border border-[var(--crimson)]/20">
+        <div v-if="canCreateReturn" class="flex items-center justify-between p-4 rounded-2xl bg-[var(--soft)] border border-[var(--crimson)]/20">
           <div>
             <span class="block text-xs font-bold text-[var(--muted)]">{{ $t('pos.modals.returns.totalRefundDue') }}</span>
             <b class="text-2xl font-black text-[var(--crimson)]">{{ formatMoney(totalRefundAmount) }} {{ $t('common.currency') }}</b>
@@ -150,7 +150,7 @@
         </div>
 
         <!-- Return Notes -->
-        <div>
+        <div v-if="canCreateReturn">
           <label class="block text-xs font-semibold mb-1 text-[var(--muted)]">{{ $t('pos.modals.returns.notesLabel') }}</label>
           <input
             v-model="returnNotes"
@@ -171,6 +171,7 @@
           </button>
           <div class="flex-1"></div>
           <button
+            v-if="canCreateReturn"
             type="button"
             class="h-11 px-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-sm shadow-md shadow-emerald-600/20 transition flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             :disabled="submittingReturn || totalRefundAmount <= 0"
@@ -279,6 +280,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { X, Search, SearchX, RotateCcw, Loader2, ChevronLeft, ChevronRight } from 'lucide-vue-next';
+import { useAuthStore } from '../../../stores/auth';
 import { usePosStore } from '../../../stores/pos';
 import { useNotificationStore } from '../../../stores/notification';
 import { formatDateTime } from '../../../utils/date';
@@ -286,8 +288,11 @@ import { formatDateTime } from '../../../utils/date';
 const emit = defineEmits(['close', 'reprint']);
 
 const { t, te, locale } = useI18n();
+const authStore = useAuthStore();
 const posStore = usePosStore();
 const notify = useNotificationStore();
+
+const canCreateReturn = computed(() => authStore.hasPermission('pos_returns.create'));
 
 const searchInputRef = ref(null);
 const invoiceSearchQuery = ref('');

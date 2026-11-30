@@ -85,7 +85,7 @@ describe('POS Store Hardening & Safety Tests', () => {
     notifyStore = useNotificationStore();
 
     // Mock permissions
-    authStore.permissions = ['pos.sell', 'pos.override_price', 'pos.discount'];
+    authStore.permissions = ['pos.sell', 'pos.override_price', 'pos.apply_item_discount', 'pos.apply_invoice_discount'];
 
     // Mock active shift and warehouse
     posStore.activeShift = { id: 10, shift_number: 'SH-001', opened_by: 1 };

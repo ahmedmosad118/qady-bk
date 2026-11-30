@@ -100,7 +100,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import PosTopBar from './PosTopBar.vue';
@@ -117,13 +117,18 @@ import ExpenseModal from './modals/ExpenseModal.vue';
 import ReturnsModal from './modals/ReturnsModal.vue';
 import AddCustomerModal from './modals/AddCustomerModal.vue';
 
+import { useAuthStore } from '../../stores/auth';
 import { usePosStore } from '../../stores/pos';
 import { useNotificationStore } from '../../stores/notification';
 
 const { t } = useI18n();
 const router = useRouter();
+const authStore = useAuthStore();
 const posStore = usePosStore();
 const notify = useNotificationStore();
+
+const canSell = computed(() => authStore.hasPermission('pos.sell'));
+const canManageCash = computed(() => authStore.hasPermission('pos_shifts.manage_cash'));
 
 const catalogRef = ref(null);
 
@@ -146,6 +151,10 @@ const submittingCustomer = ref(false);
 const customerFormErrors = ref({});
 
 function handleOpenPay() {
+  if (!canSell.value) {
+    return;
+  }
+
   if (!posStore.isOpenShift) {
     notify.error(t('pos.shiftClosedOpenFirst'));
     showOpenShiftModal.value = true;
@@ -196,6 +205,7 @@ function handleDeleteHeld(heldId) {
 }
 
 async function handleConfirmOpenShift({ opening_balance, notes }) {
+  if (!canSell.value) return;
   openingShift.value = true;
   try {
     const res = await posStore.openShift(opening_balance, notes);
@@ -208,7 +218,7 @@ async function handleConfirmOpenShift({ opening_balance, notes }) {
 }
 
 async function handleOpenCloseShift() {
-  if (!posStore.activeShift) return;
+  if (!canSell.value || !posStore.activeShift) return;
 
   loadingClosingSummary.value = true;
   showCloseShiftModal.value = true;
@@ -222,6 +232,7 @@ async function handleOpenCloseShift() {
 }
 
 async function handleConfirmCloseShift({ actual_cash, notes }) {
+  if (!canSell.value) return;
   submittingCloseShift.value = true;
   try {
     const res = await posStore.closeShift(actual_cash, notes);
@@ -235,6 +246,7 @@ async function handleConfirmCloseShift({ actual_cash, notes }) {
 }
 
 async function handleConfirmExpense({ type, amount, name, description }) {
+  if (!canManageCash.value) return;
   submittingExpense.value = true;
   try {
     let res;
@@ -296,7 +308,7 @@ function onGlobalKeyDown(e) {
   // F4: Hold Current Cart
   if (e.key === 'F4') {
     e.preventDefault();
-    if (posStore.cartLinesCount > 0) {
+    if (canSell.value && posStore.cartLinesCount > 0) {
       posStore.holdCurrentCart();
     }
     return;
@@ -305,7 +317,9 @@ function onGlobalKeyDown(e) {
   // F9: Open Checkout Modal
   if (e.key === 'F9') {
     e.preventDefault();
-    handleOpenPay();
+    if (canSell.value) {
+      handleOpenPay();
+    }
     return;
   }
 
@@ -327,8 +341,8 @@ onMounted(async () => {
   // Initialize POS
   await posStore.bootstrap();
 
-  // Only prompt cashier if they do not have an open shift
-  showOpenShiftModal.value = !posStore.isOpenShift;
+  // Only prompt cashier if they can sell and do not have an open shift
+  showOpenShiftModal.value = canSell.value && !posStore.isOpenShift;
 });
 
 onUnmounted(() => {

@@ -28,6 +28,7 @@
     <div class="flex items-center gap-2">
       <!-- Search Invoice / Returns -->
       <button
+        v-if="canAccessReturns"
         type="button"
         class="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-[var(--crimson)] transition flex items-center gap-1.5"
         :title="$t('pos.searchReturnTooltip')"
@@ -39,6 +40,7 @@
 
       <!-- Shift Cash Movement (Expense / Withdrawal) -->
       <button
+        v-if="canManageCash"
         type="button"
         class="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-[var(--crimson)] transition flex items-center gap-1.5"
         :title="$t('pos.cashMovementTooltip')"
@@ -51,6 +53,7 @@
 
       <!-- Hold Current Cart -->
       <button
+        v-if="canSell"
         type="button"
         class="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-[var(--crimson)] transition flex items-center gap-1.5 disabled:opacity-50"
         :disabled="!posStore.isOpenShift || posStore.cartLinesCount === 0"
@@ -64,6 +67,7 @@
 
       <!-- Held Sales List -->
       <button
+        v-if="canSell"
         type="button"
         class="h-9 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-[var(--crimson)] transition flex items-center gap-1.5 relative"
         @click="$emit('open-held')"
@@ -80,7 +84,7 @@
 
       <!-- Shift Toggle (Close or Open) -->
       <button
-        v-if="posStore.isOpenShift"
+        v-if="canSell && posStore.isOpenShift"
         type="button"
         class="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-red-400 hover:text-red-600 transition flex items-center gap-1.5"
         @click="$emit('open-close-shift')"
@@ -89,7 +93,7 @@
         <span class="hidden sm:inline">{{ $t('pos.closeShift') }}</span>
       </button>
       <button
-        v-else
+        v-else-if="canSell"
         type="button"
         class="h-9 px-3 rounded-xl bg-[var(--crimson)] text-white text-xs font-bold hover:opacity-90 transition flex items-center gap-1.5"
         @click="$emit('open-open-shift')"
@@ -112,6 +116,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
 import {
   Search,
   ArrowLeftRight,
@@ -121,6 +126,7 @@ import {
   LockKeyholeOpen,
   LayoutDashboard,
 } from 'lucide-vue-next';
+import { useAuthStore } from '../../stores/auth';
 import { usePosStore } from '../../stores/pos';
 
 const emit = defineEmits([
@@ -131,5 +137,10 @@ const emit = defineEmits([
   'open-open-shift',
 ]);
 
+const authStore = useAuthStore();
 const posStore = usePosStore();
+
+const canSell = computed(() => authStore.hasPermission('pos.sell'));
+const canManageCash = computed(() => authStore.hasPermission('pos_shifts.manage_cash'));
+const canAccessReturns = computed(() => authStore.hasPermission(['pos_returns.create', 'pos_returns.view', 'pos_sales.view']));
 </script>

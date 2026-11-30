@@ -11,8 +11,11 @@ use App\Enums\UserStatus;
 use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\PaymentMethod;
+use App\Models\Permission;
+use App\Models\PosSaleItem;
 use App\Models\Product;
 use App\Models\PurchaseInvoice;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
@@ -167,7 +170,7 @@ class PermissionEnforcementTest extends TestCase
             'quantity' => '20.000',
         ]);
 
-        $cashier = $this->actingAsUserWithPermissions(['pos.sell', 'pos_shifts.manage']);
+        $cashier = $this->actingAsUserWithPermissions(['pos.sell']);
         $shift = app(PosShiftService::class)->openShift($cashier, 200.00);
 
         // Attempt price override without pos.override_price -> 403
@@ -235,7 +238,7 @@ class PermissionEnforcementTest extends TestCase
 
         $loginSuper->assertJsonPath('data.user.is_super_admin', true)
             ->assertJsonPath('data.user.roles.0', 'Super Admin');
-        $this->assertCount(82, $loginSuper->json('data.user.permissions'));
+        $this->assertCount(84, $loginSuper->json('data.user.permissions'));
 
         $cashier = User::factory()->create([
             'email' => 'cashier@kady.sys',
@@ -255,6 +258,7 @@ class PermissionEnforcementTest extends TestCase
         $cashierPermissions = $loginCashier->json('data.user.permissions');
         $this->assertContains('pos.sell', $cashierPermissions);
         $this->assertNotContains('users.view', $cashierPermissions);
+        $this->assertNotContains('pos_shifts.manage', $cashierPermissions);
 
         $cashierToken = (string) $loginCashier->json('data.token');
         $this->withToken($cashierToken)
@@ -262,5 +266,141 @@ class PermissionEnforcementTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.user.is_super_admin', false)
             ->assertJsonPath('data.user.roles.0', 'POS Cashier');
+    }
+
+    public function test_pos_phase2_permission_matrix_and_legacy_retirement(): void
+    {
+        $this->seed(PermissionsTableSeeder::class);
+        $this->seed(RolesTableSeeder::class);
+        $this->seed(WarehouseSeeder::class);
+        $this->seed(PaymentMethodSeeder::class);
+
+        // 1. Default POS Cashier role matches approved Phase 2 matrix exactly
+        $cashierRole = Role::query()->where('name', 'POS Cashier')->firstOrFail();
+        $cashierPerms = $cashierRole->permissions->pluck('name')->sort()->values()->all();
+        $expectedCashierPerms = [
+            'contacts.create',
+            'contacts.view',
+            'pos.sell',
+            'pos_returns.create',
+            'pos_returns.view',
+            'pos_sales.view',
+            'pos_shifts.manage_cash',
+            'pos_shifts.view',
+        ];
+        sort($expectedCashierPerms);
+        $this->assertSame($expectedCashierPerms, $cashierPerms);
+        $this->assertNull(Permission::query()->where('name', 'pos_shifts.manage')->first());
+
+        // 2. Legacy pos_shifts.manage cleanup preserves unrelated role/user customizations
+        $obsolete = Permission::query()->create([
+            'name' => 'pos_shifts.manage',
+            'guard_name' => 'web',
+            'category' => 'Sales & POS',
+            'slug' => 'POS Shifts',
+            'module' => 'PosShift',
+            'module_name' => 'POS Shifts',
+            'action' => 'manage',
+            'sort_order' => 999,
+        ]);
+        $customRole = Role::query()->create(['name' => 'Custom Role', 'guard_name' => 'web']);
+        $customRole->givePermissionTo(['pos_shifts.manage', 'products.view']);
+        $customUser = User::factory()->create(['status' => UserStatus::ACTIVE]);
+        $customUser->givePermissionTo(['pos_shifts.manage', 'contacts.view']);
+
+        $this->seed(PermissionsTableSeeder::class);
+
+        $this->assertNull(Permission::query()->where('name', 'pos_shifts.manage')->first());
+        $this->assertTrue($customRole->fresh()->hasPermissionTo('products.view'));
+        $this->assertTrue($customUser->fresh()->hasPermissionTo('contacts.view'));
+
+        // 3. Setup stock & product
+        $warehouse = Warehouse::query()->where('is_default', true)->firstOrFail();
+        $cashMethod = PaymentMethod::query()->where('type', PaymentMethodType::CASH)->firstOrFail();
+        $product = Product::factory()->create(['selling_price' => 100.00, 'is_active' => true]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $product->id,
+            'quantity' => '20.000',
+        ]);
+
+        // 4. User without pos.sell cannot open/close shift or sell (even with view/manage_cash)
+        $viewerOnly = $this->actingAsUserWithPermissions(['pos_shifts.view', 'pos_shifts.manage_cash', 'pos_sales.view', 'pos_returns.view']);
+        $this->postJson('/api/pos/shifts', ['opening_balance' => 100])->assertForbidden();
+        $this->postJson('/api/pos/sales', [
+            'shift_id' => 1,
+            'payment_method_id' => $cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        // 5. User with pos.sell ONLY (no manage_cash, no returns, no discounts, no override)
+        $seller = $this->actingAsUserWithPermissions(['pos.sell']);
+        $shiftId = (int) $this->postJson('/api/pos/shifts', ['opening_balance' => 100])->assertCreated()->json('data.id');
+
+        // Automatic cash sale works WITHOUT pos_shifts.manage_cash
+        $saleId = (int) $this->postJson('/api/pos/sales', [
+            'shift_id' => $shiftId,
+            'payment_method_id' => $cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 100.00]],
+        ])->assertCreated()->json('data.id');
+
+        // Manual cash expense & withdrawal fail without pos_shifts.manage_cash
+        $this->postJson("/api/pos/shifts/{$shiftId}/expenses", ['amount' => 10, 'name' => 'Tea'])->assertForbidden();
+        $this->postJson("/api/pos/shifts/{$shiftId}/withdrawals", ['amount' => 10, 'name' => 'Drop'])->assertForbidden();
+
+        // Return creation fails without pos_returns.create
+        $saleItemId = (int) PosSaleItem::query()->where('sale_id', $saleId)->value('id');
+        $this->postJson('/api/pos/returns', [
+            'shift_id' => $shiftId,
+            'pos_sale_id' => $saleId,
+            'items' => [['pos_sale_item_id' => $saleItemId, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        // Viewing pos_returns fails without pos_returns.view
+        $this->getJson('/api/pos/returns')->assertForbidden();
+
+        // 6. Independent discount permissions
+        $itemDiscUser = $this->actingAsUserWithPermissions(['pos.sell', 'pos.apply_item_discount']);
+        $itemShiftId = (int) $this->postJson('/api/pos/shifts', ['opening_balance' => 50])->assertCreated()->json('data.id');
+        $this->postJson('/api/pos/sales', [
+            'shift_id' => $itemShiftId,
+            'payment_method_id' => $cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'discount_type' => 'fixed', 'discount_value' => 5]],
+        ])->assertCreated();
+        $this->postJson('/api/pos/sales', [
+            'shift_id' => $itemShiftId,
+            'payment_method_id' => $cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 5,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        $invDiscUser = $this->actingAsUserWithPermissions(['pos.sell', 'pos.apply_invoice_discount']);
+        $invShiftId = (int) $this->postJson('/api/pos/shifts', ['opening_balance' => 50])->assertCreated()->json('data.id');
+        $this->postJson('/api/pos/sales', [
+            'shift_id' => $invShiftId,
+            'payment_method_id' => $cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 5,
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertCreated();
+        $this->postJson('/api/pos/sales', [
+            'shift_id' => $invShiftId,
+            'payment_method_id' => $cashMethod->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'discount_type' => 'fixed', 'discount_value' => 5]],
+        ])->assertForbidden();
+
+        // 7. pos_shifts.manage_cash works independently on open shift owned by user
+        $cashManager = $this->actingAsUserWithPermissions(['pos.sell', 'pos_shifts.manage_cash']);
+        $cashShiftId = (int) $this->postJson('/api/pos/shifts', ['opening_balance' => 100])->assertCreated()->json('data.id');
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/expenses", ['amount' => 15, 'name' => 'Supplies'])->assertCreated();
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/withdrawals", ['amount' => 25, 'name' => 'Safe'])->assertCreated();
+        $this->postJson("/api/pos/shifts/{$cashShiftId}/close", ['actual_cash' => 60])->assertOk();
+
+        // 8. User without viewing permissions cannot access viewing endpoints
+        $this->actingAsUserWithPermissions(['products.view']);
+        $this->getJson('/api/pos/sales')->assertForbidden();
+        $this->getJson('/api/pos/returns')->assertForbidden();
+        $this->getJson('/api/pos/shifts')->assertForbidden();
     }
 }
