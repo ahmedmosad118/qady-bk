@@ -10,6 +10,7 @@ use App\Enums\PaymentMethodType;
 use App\Enums\StockMovementDirection;
 use App\Models\PaymentMethod;
 use App\Models\PosReturn;
+use App\Models\PosReturnItem;
 use App\Models\PosSale;
 use App\Models\PosShift;
 use App\Models\PosShiftTransaction;
@@ -21,6 +22,7 @@ use App\Models\WarehouseStock;
 use App\Services\Pos\PosReturnService;
 use App\Services\Pos\PosSaleService;
 use App\Services\Pos\PosShiftService;
+use App\Support\Decimal;
 use Database\Seeders\PaymentMethodSeeder;
 use Database\Seeders\WarehouseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -755,8 +757,14 @@ class PosReturnTest extends TestCase
         $this->assertSame('6.67', (string) $r2->total_returned);
         $this->assertSame('6.66', (string) $r3->total_returned);
 
-        $totalRefundedA = PosReturn::query()->where('pos_sale_id', $saleA->id)->sum('total_returned');
-        $this->assertSame('20.00', number_format((float) $totalRefundedA, 2, '.', ''));
+        $totalRefundedA = PosReturn::query()
+            ->where('pos_sale_id', $saleA->id)
+            ->get()
+            ->reduce(
+                fn (string $carry, PosReturn $r): string => Decimal::add($carry, Decimal::fromNumeric($r->total_returned, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE),
+                '0.00'
+            );
+        $this->assertSame(0, Decimal::comp($totalRefundedA, '20.00', Decimal::MONEY_SCALE));
 
         // Case B: 10.00 net for 3 units (naive rounding: 3.33 * 3 = 9.99 under-refund!)
         $productB = Product::factory()->create(['selling_price' => 5.00]);
@@ -795,8 +803,14 @@ class PosReturnTest extends TestCase
         $this->assertSame('3.33', (string) $b2->total_returned);
         $this->assertSame('3.34', (string) $b3->total_returned);
 
-        $totalRefundedB = PosReturn::query()->where('pos_sale_id', $saleB->id)->sum('total_returned');
-        $this->assertSame('10.00', number_format((float) $totalRefundedB, 2, '.', ''));
+        $totalRefundedB = PosReturn::query()
+            ->where('pos_sale_id', $saleB->id)
+            ->get()
+            ->reduce(
+                fn (string $carry, PosReturn $r): string => Decimal::add($carry, Decimal::fromNumeric($r->total_returned, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE),
+                '0.00'
+            );
+        $this->assertSame(0, Decimal::comp($totalRefundedB, '10.00', Decimal::MONEY_SCALE));
     }
 
     public function test_unequal_partial_returns_and_multiple_lines_same_sale_item_reconcile_exact_total(): void
@@ -846,5 +860,109 @@ class PosReturnTest extends TestCase
         ]);
         $overResp->assertUnprocessable();
         $overResp->assertJsonValidationErrors('items');
+    }
+
+    public function test_cumulative_allocated_discounts_reconcile_across_item_invoice_and_combined_discounts(): void
+    {
+        // 1. Item-level discount only: 3 units * 10.00 = 30.00, item discount 10.00 -> net 20.00, discount 10.00
+        $p1 = Product::factory()->create(['selling_price' => 10.00]);
+        // 2. Invoice-level discount only: 3 units * 10.00 = 30.00, allocated invoice discount 5.00 -> net 25.00, discount 5.00
+        $p2 = Product::factory()->create(['selling_price' => 10.00]);
+        // 3. Combined item + invoice discount: 3 units * 10.00 = 30.00, item discount 4.00, invoice discount 6.00 -> net 20.00, discount 10.00
+        $p3 = Product::factory()->create(['selling_price' => 10.00]);
+
+        foreach ([$p1, $p2, $p3] as $p) {
+            WarehouseStock::query()->create([
+                'warehouse_id' => $this->warehouse->id,
+                'product_id' => $p->id,
+                'quantity' => '20.000',
+            ]);
+        }
+
+        $sale1 = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $p1->id, 'quantity' => 3, 'unit_price' => 10.00, 'discount_type' => 'fixed', 'discount_value' => 10.00],
+            ],
+        ], $this->user);
+
+        $sale2 = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 5.00,
+            'items' => [
+                ['product_id' => $p2->id, 'quantity' => 3, 'unit_price' => 10.00],
+            ],
+        ], $this->user);
+
+        $sale3 = $this->saleService->createSale([
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 6.00,
+            'items' => [
+                ['product_id' => $p3->id, 'quantity' => 3, 'unit_price' => 10.00, 'discount_type' => 'fixed', 'discount_value' => 4.00],
+            ],
+        ], $this->user);
+
+        foreach ([$sale1, $sale2, $sale3] as $idx => $sale) {
+            $saleItem = $sale->items()->firstOrFail();
+            $expectedNet = Decimal::sub(
+                Decimal::fromNumeric($saleItem->total, Decimal::MONEY_SCALE),
+                Decimal::fromNumeric($saleItem->allocated_invoice_discount, Decimal::MONEY_SCALE),
+                Decimal::MONEY_SCALE
+            );
+            $expectedDiscount = Decimal::add(
+                Decimal::fromNumeric($saleItem->discount_amount, Decimal::MONEY_SCALE),
+                Decimal::fromNumeric($saleItem->allocated_invoice_discount, Decimal::MONEY_SCALE),
+                Decimal::MONEY_SCALE
+            );
+
+            if ($idx === 2) {
+                // Multiple occurrences of the same sale item within one return request (1 + 1), then final 1
+                $this->returnService->processReturn([
+                    'shift_id' => $this->shift->id,
+                    'pos_sale_id' => $sale->id,
+                    'items' => [
+                        ['pos_sale_item_id' => $saleItem->id, 'quantity' => 1],
+                        ['pos_sale_item_id' => $saleItem->id, 'quantity' => 1],
+                    ],
+                ], $this->user);
+                $this->returnService->processReturn([
+                    'shift_id' => $this->shift->id,
+                    'pos_sale_id' => $sale->id,
+                    'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 1]],
+                ], $this->user);
+            } else {
+                // Three partial returns of 1 unit each (triggers rounding remainder on final return)
+                for ($i = 0; $i < 3; $i++) {
+                    $this->returnService->processReturn([
+                        'shift_id' => $this->shift->id,
+                        'pos_sale_id' => $sale->id,
+                        'items' => [['pos_sale_item_id' => $saleItem->id, 'quantity' => 1]],
+                    ], $this->user);
+                }
+            }
+
+            $returnItems = PosReturnItem::query()->where('pos_sale_item_id', $saleItem->id)->get();
+            $sumQty = '0.000';
+            $sumRefund = '0.00';
+            $sumDiscount = '0.00';
+
+            foreach ($returnItems as $ri) {
+                $sumQty = Decimal::add($sumQty, Decimal::fromNumeric($ri->quantity, Decimal::QUANTITY_SCALE), Decimal::QUANTITY_SCALE);
+                $sumRefund = Decimal::add($sumRefund, Decimal::fromNumeric($ri->refund_amount, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE);
+                $sumDiscount = Decimal::add($sumDiscount, Decimal::fromNumeric($ri->allocated_discount, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE);
+
+                $this->assertLessThanOrEqual(0, Decimal::comp($sumRefund, $expectedNet, Decimal::MONEY_SCALE));
+                $this->assertLessThanOrEqual(0, Decimal::comp($sumDiscount, $expectedDiscount, Decimal::MONEY_SCALE));
+            }
+
+            $this->assertSame(0, Decimal::comp($sumQty, Decimal::fromNumeric($saleItem->quantity, Decimal::QUANTITY_SCALE), Decimal::QUANTITY_SCALE));
+            $this->assertSame(0, Decimal::comp($sumRefund, $expectedNet, Decimal::MONEY_SCALE));
+            $this->assertSame(0, Decimal::comp($sumDiscount, $expectedDiscount, Decimal::MONEY_SCALE));
+        }
     }
 }

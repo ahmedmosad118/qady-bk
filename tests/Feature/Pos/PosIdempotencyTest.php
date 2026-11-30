@@ -6,6 +6,7 @@ namespace Tests\Feature\Pos;
 
 use App\Enums\InventoryDocumentType;
 use App\Enums\PaymentMethodType;
+use App\Models\Contact;
 use App\Models\InventoryDocument;
 use App\Models\PaymentMethod;
 use App\Models\PosReturn;
@@ -324,5 +325,222 @@ class PosIdempotencyTest extends TestCase
             ->assertJsonValidationErrors('client_uuid');
 
         $this->assertSame(1, PosReturn::query()->count());
+    }
+
+    public function test_sale_idempotency_rejects_every_divergent_field_and_accepts_logical_equivalents(): void
+    {
+        $otherProduct = Product::factory()->create(['selling_price' => 200.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $otherProduct->id,
+            'quantity' => '20.000',
+        ]);
+
+        $otherUser = $this->actingAsSuperAdmin();
+        $otherShift = $this->shiftService->openShift($otherUser, 100.00);
+        Sanctum::actingAs($this->user);
+
+        $customer = Contact::factory()->create(['is_customer' => true]);
+        $visaMethod = PaymentMethod::query()->where('type', PaymentMethodType::VISA)->firstOrFail();
+
+        $uuid = (string) Str::uuid();
+        $basePayload = [
+            'client_uuid' => $uuid,
+            'shift_id' => $this->shift->id,
+            'customer_id' => $customer->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'notes' => 'Original note',
+            'invoice_discount_type' => 'fixed',
+            'invoice_discount_value' => 10.00,
+            'items' => [
+                [
+                    'product_id' => $this->product->id,
+                    'quantity' => '2.000',
+                    'unit_price' => '150.00',
+                    'discount_type' => 'fixed',
+                    'discount_value' => '5.00',
+                ],
+                [
+                    'product_id' => $otherProduct->id,
+                    'quantity' => '1.000',
+                    'unit_price' => '200.00',
+                ],
+            ],
+        ];
+
+        $created = $this->postJson('/api/pos/sales', $basePayload)->assertCreated();
+        $saleId = $created->json('data.id');
+
+        // 1. Logical equivalence: reordered items & split product lines
+        $reordered = $basePayload;
+        $reordered['items'] = [$basePayload['items'][1], $basePayload['items'][0]];
+        $this->postJson('/api/pos/sales', $reordered)
+            ->assertSuccessful()
+            ->assertJsonPath('data.id', $saleId);
+
+        $splitLines = $basePayload;
+        $splitLines['items'] = [
+            [
+                'product_id' => $this->product->id,
+                'quantity' => '1.000',
+                'unit_price' => '150.00',
+                'discount_type' => 'fixed',
+                'discount_value' => '5.00',
+            ],
+            [
+                'product_id' => $this->product->id,
+                'quantity' => '1.000',
+                'unit_price' => '150.00',
+                'discount_type' => 'fixed',
+                'discount_value' => '5.00',
+            ],
+            $basePayload['items'][1],
+        ];
+        $this->postJson('/api/pos/sales', $splitLines)
+            ->assertSuccessful()
+            ->assertJsonPath('data.id', $saleId);
+
+        // 2. Divergent fields must all be rejected independently
+        $mutations = [
+            'shift_id' => array_merge($basePayload, ['shift_id' => $otherShift->id]),
+            'customer_id' => array_merge($basePayload, ['customer_id' => null]),
+            'payment_method_id' => array_merge($basePayload, ['payment_method_id' => $visaMethod->id]),
+            'notes' => array_merge($basePayload, ['notes' => 'Changed note']),
+            'invoice_discount_type' => array_merge($basePayload, ['invoice_discount_type' => 'percentage']),
+            'invoice_discount_value' => array_merge($basePayload, ['invoice_discount_value' => 15.00]),
+            'item_discount_type' => array_merge($basePayload, [
+                'items' => [
+                    array_merge($basePayload['items'][0], ['discount_type' => 'percentage']),
+                    $basePayload['items'][1],
+                ],
+            ]),
+            'item_discount_value' => array_merge($basePayload, [
+                'items' => [
+                    array_merge($basePayload['items'][0], ['discount_value' => '8.00']),
+                    $basePayload['items'][1],
+                ],
+            ]),
+        ];
+
+        foreach ($mutations as $mutatedPayload) {
+            $this->postJson('/api/pos/sales', $mutatedPayload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('client_uuid');
+        }
+
+        $this->assertSame(1, PosSale::query()->count());
+        $this->assertSame(2, StockMovement::query()->count());
+        $this->assertSame(1, PosShiftTransaction::query()->where('type', PosShiftTransaction::TYPE_CASH_SALE)->count());
+    }
+
+    public function test_return_idempotency_rejects_divergent_fields_and_accepts_logical_equivalents(): void
+    {
+        $secondProduct = Product::factory()->create(['selling_price' => 100.00]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $secondProduct->id,
+            'quantity' => '20.000',
+        ]);
+
+        $sale = $this->saleService->createSale([
+            'client_uuid' => (string) Str::uuid(),
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product->id, 'quantity' => 4, 'unit_price' => 150.00],
+                ['product_id' => $secondProduct->id, 'quantity' => 2, 'unit_price' => 100.00],
+            ],
+        ], $this->user);
+
+        $sale2 = $this->saleService->createSale([
+            'client_uuid' => (string) Str::uuid(),
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->cashMethod->id,
+            'items' => [
+                ['product_id' => $this->product->id, 'quantity' => 2, 'unit_price' => 150.00],
+            ],
+        ], $this->user);
+
+        $otherUser = $this->actingAsSuperAdmin();
+        $otherShift = $this->shiftService->openShift($otherUser, 100.00);
+        Sanctum::actingAs($this->user);
+
+        $item1 = $sale->items()->where('product_id', $this->product->id)->firstOrFail();
+        $item2 = $sale->items()->where('product_id', $secondProduct->id)->firstOrFail();
+        $otherSaleItem = $sale2->items()->firstOrFail();
+
+        $returnUuid = (string) Str::uuid();
+        $baseReturn = [
+            'client_uuid' => $returnUuid,
+            'shift_id' => $this->shift->id,
+            'pos_sale_id' => $sale->id,
+            'notes' => 'Customer changed mind',
+            'items' => [
+                ['pos_sale_item_id' => $item1->id, 'quantity' => '2.000'],
+                ['pos_sale_item_id' => $item2->id, 'quantity' => '1.000'],
+            ],
+        ];
+
+        $created = $this->postJson('/api/pos/returns', $baseReturn)->assertCreated();
+        $returnId = $created->json('data.id');
+
+        // 1. Logical equivalence: reordered, split lines, and unpadded decimal quantity
+        $reorderedAndNormalized = $baseReturn;
+        $reorderedAndNormalized['items'] = [
+            ['pos_sale_item_id' => $item2->id, 'quantity' => 1],
+            ['pos_sale_item_id' => $item1->id, 'quantity' => '1.250'],
+            ['pos_sale_item_id' => $item1->id, 'quantity' => '0.750'],
+        ];
+        $this->postJson('/api/pos/returns', $reorderedAndNormalized)
+            ->assertSuccessful()
+            ->assertJsonPath('data.id', $returnId);
+
+        // 2. Divergent fields must all be rejected
+        $mutations = [
+            'shift_id' => array_merge($baseReturn, ['shift_id' => $otherShift->id]),
+            'pos_sale_id' => array_merge($baseReturn, [
+                'pos_sale_id' => $sale2->id,
+                'items' => [['pos_sale_item_id' => $otherSaleItem->id, 'quantity' => 1]],
+            ]),
+            'notes' => array_merge($baseReturn, ['notes' => 'Different note']),
+            'pos_sale_item_id' => array_merge($baseReturn, [
+                'items' => [['pos_sale_item_id' => $item1->id, 'quantity' => '2.000']],
+            ]),
+            'quantity' => array_merge($baseReturn, [
+                'items' => [
+                    ['pos_sale_item_id' => $item1->id, 'quantity' => '1.000'],
+                    ['pos_sale_item_id' => $item2->id, 'quantity' => '1.000'],
+                ],
+            ]),
+            'is_defective' => array_merge($baseReturn, [
+                'items' => [
+                    ['pos_sale_item_id' => $item1->id, 'quantity' => '2.000', 'is_defective' => true],
+                    ['pos_sale_item_id' => $item2->id, 'quantity' => '1.000'],
+                ],
+            ]),
+            'is_damaged' => array_merge($baseReturn, [
+                'items' => [
+                    ['pos_sale_item_id' => $item1->id, 'quantity' => '2.000', 'is_damaged' => true],
+                    ['pos_sale_item_id' => $item2->id, 'quantity' => '1.000'],
+                ],
+            ]),
+            'condition_defective' => array_merge($baseReturn, [
+                'items' => [
+                    ['pos_sale_item_id' => $item1->id, 'quantity' => '2.000', 'condition' => 'defective'],
+                    ['pos_sale_item_id' => $item2->id, 'quantity' => '1.000'],
+                ],
+            ]),
+        ];
+
+        foreach ($mutations as $mutatedPayload) {
+            $this->postJson('/api/pos/returns', $mutatedPayload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('client_uuid');
+        }
+
+        $this->assertSame(1, PosReturn::query()->count());
+        $this->assertSame(1, PosShiftTransaction::query()->where('type', PosShiftTransaction::TYPE_CASH_RETURN)->count());
+        // 3 sale outbound movements + 2 return inbound movements = 5 total
+        $this->assertSame(5, StockMovement::query()->count());
     }
 }

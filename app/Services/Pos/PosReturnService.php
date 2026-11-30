@@ -122,6 +122,9 @@ class PosReturnService
             if (! is_array($raw)) {
                 $this->throwIdempotencyMismatch();
             }
+            if (! empty($raw['is_defective']) || ! empty($raw['is_damaged']) || ($raw['condition'] ?? null) === 'defective') {
+                $this->throwIdempotencyMismatch();
+            }
             $saleItemId = (int) ($raw['pos_sale_item_id'] ?? 0);
             $parsedQty = Decimal::parse($raw['quantity'] ?? null);
             if ($saleItemId <= 0 || $parsedQty === null) {
