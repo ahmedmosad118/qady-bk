@@ -156,6 +156,12 @@ class ExpenseService
                 /** @var Expense $lockedExpense */
                 $lockedExpense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
 
+                if ($lockedExpense->isCancelled()) {
+                    throw ValidationException::withMessages([
+                        'status' => [__('expenses.errors.cannot_modify_cancelled_expense')],
+                    ]);
+                }
+
                 if (! $lockedExpense->isDraft()) {
                     throw ValidationException::withMessages([
                         'status' => [__('expenses.errors.cannot_modify_posted_expense')],
@@ -459,6 +465,12 @@ class ExpenseService
                 /** @var Expense $lockedExpense */
                 $lockedExpense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
 
+                if ($lockedExpense->isCancelled()) {
+                    throw ValidationException::withMessages([
+                        'status' => [__('expenses.errors.cannot_modify_cancelled_expense')],
+                    ]);
+                }
+
                 if (! $lockedExpense->isDraft()) {
                     throw ValidationException::withMessages([
                         'status' => [__('expenses.errors.cannot_modify_posted_expense')],
@@ -598,6 +610,7 @@ class ExpenseService
     {
         $categoryIds = collect($items)
             ->pluck('expense_category_id')
+            ->map(static fn (mixed $id): int => (int) $id)
             ->unique()
             ->values()
             ->all();
@@ -605,10 +618,11 @@ class ExpenseService
         $existingIds = ExpenseCategory::query()
             ->whereIn('id', $categoryIds)
             ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
             ->all();
 
         foreach ($items as $idx => $itemRow) {
-            if (! in_array($itemRow['expense_category_id'], $existingIds, true)) {
+            if (! in_array((int) $itemRow['expense_category_id'], $existingIds, true)) {
                 throw ValidationException::withMessages([
                     "items.{$idx}.expense_category_id" => ['Selected expense category does not exist.'],
                 ]);

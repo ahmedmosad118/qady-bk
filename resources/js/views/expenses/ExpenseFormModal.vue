@@ -4,7 +4,7 @@
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-5"
     @click.self="emitClose"
   >
-    <div class="w-full max-w-4xl max-h-[92vh] flex flex-col bg-card border border-line rounded-2xl shadow-2xl overflow-hidden">
+    <div class="w-full max-w-6xl max-h-[94vh] flex flex-col bg-card border border-line rounded-2xl shadow-2xl overflow-hidden">
       <!-- Modal Header -->
       <div class="flex items-center justify-between px-6 py-4 border-b border-line shrink-0">
         <div>
@@ -53,25 +53,27 @@
 
         <!-- Header Fields Grid -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <!-- Expense Category -->
+          <!-- Expense Journal -->
           <div>
             <label class="block text-sm font-medium text-ink mb-1.5">
-              {{ $t('expenses.category') }} <span class="text-crimson">*</span>
+              {{ $t('expenses.journal') }} <span class="text-crimson">*</span>
             </label>
             <SearchableSelect
-              v-model="form.expense_category_id"
-              :fetch-options="fetchExpenseCategoryOptions"
-              :selected-option-data="selectedCategoryOption"
+              v-model="form.journal_id"
+              :fetch-options="fetchJournalOptions"
+              :selected-option-data="selectedJournalOption"
               :paginate="10"
-              :placeholder="$t('expenses.selectCategory')"
+              :placeholder="$t('expenses.selectJournal')"
+              :clearable="false"
               :disabled="isLocked"
+              @change="(_, opt) => { if (opt) selectedJournalOption = opt; }"
             />
-            <p v-if="fieldError('expense_category_id')" class="text-xs text-red-500 mt-1">
-              {{ fieldError('expense_category_id') }}
+            <p v-if="fieldError('journal_id')" class="text-xs text-red-500 mt-1">
+              {{ fieldError('journal_id') }}
             </p>
           </div>
 
-          <!-- Optional Contact -->
+          <!-- Optional Contact / Supplier -->
           <div>
             <label class="block text-sm font-medium text-ink mb-1.5">
               {{ $t('expenses.contact') }}
@@ -85,6 +87,7 @@
               :clearable="true"
               :paginate="10"
               :disabled="isLocked"
+              @change="(_, opt) => { selectedContactOption = opt || null; }"
             />
             <p v-if="fieldError('contact_id')" class="text-xs text-red-500 mt-1">
               {{ fieldError('contact_id') }}
@@ -152,54 +155,85 @@
             {{ fieldError('items') }}
           </p>
 
-          <div class="space-y-4">
+          <!-- Desktop Column Headers -->
+          <div class="hidden lg:grid lg:grid-cols-12 gap-2.5 px-3 text-[11px] font-bold text-muted">
+            <div class="lg:col-span-3">{{ $t('expenses.account') }} <span class="text-crimson">*</span></div>
+            <div class="lg:col-span-2">{{ $t('expenses.category') }} <span class="text-crimson">*</span></div>
+            <div class="lg:col-span-2">{{ $t('expenses.referenceNumber') }}</div>
+            <div class="lg:col-span-2">{{ $t('expenses.description') }}</div>
+            <div class="lg:col-span-2">{{ $t('expenses.amount') }} <span class="text-crimson">*</span></div>
+            <div class="lg:col-span-1 text-center">{{ $t('common.actions') }}</div>
+          </div>
+
+          <div class="space-y-2.5">
             <div
               v-for="(item, index) in form.items"
               :key="item._uid"
-              class="p-4 rounded-2xl border border-line bg-canvas/60 space-y-3"
+              class="p-3 rounded-xl border border-line bg-canvas/60 space-y-2"
             >
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold uppercase tracking-wider text-muted">
-                  {{ $t('expenses.itemRow', { number: index + 1 }) }}
-                </span>
-                <button
-                  v-if="!isLocked"
-                  type="button"
-                  :disabled="form.items.length <= 1"
-                  @click="removeItem(index)"
-                  :title="form.items.length <= 1 ? $t('expenses.minOneItemRequired') : $t('expenses.removeItem')"
-                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors"
-                  :class="form.items.length <= 1
-                    ? 'text-muted/40 cursor-not-allowed'
-                    : 'text-red-500 hover:bg-red-500/10 cursor-pointer'"
-                >
-                  <Trash2 class="w-3.5 h-3.5" />
-                  <span>{{ $t('expenses.remove') }}</span>
-                </button>
-              </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div class="md:col-span-5">
-                  <label class="block text-xs font-medium text-ink mb-1">
-                    {{ $t('expenses.itemName') }} <span class="text-crimson">*</span>
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
+                <!-- Expense Account -->
+                <div class="lg:col-span-3">
+                  <label class="block lg:hidden text-xs font-medium text-ink mb-1">
+                    {{ $t('expenses.account') }} <span class="text-crimson">*</span>
                   </label>
-                  <input
-                    v-model="item.name"
-                    type="text"
-                    required
-                    maxlength="255"
+                  <SearchableSelect
+                    v-model="item.account_id"
+                    :fetch-options="fetchExpenseAccountOptions"
+                    :selected-option-data="item._selectedAccount"
+                    :paginate="10"
+                    :placeholder="$t('expenses.selectAccount')"
+                    :clearable="false"
                     :disabled="isLocked"
-                    :placeholder="$t('expenses.itemNamePlaceholder')"
-                    class="w-full px-3 py-2 rounded-xl border bg-card text-ink text-sm focus:outline-none focus:ring-2 focus:ring-crimson/30"
-                    :class="fieldError(`items.${index}.name`) ? 'border-red-500' : 'border-line'"
+                    @change="(_, opt) => { if (opt) item._selectedAccount = opt; }"
                   />
-                  <p v-if="fieldError(`items.${index}.name`)" class="text-xs text-red-500 mt-1">
-                    {{ fieldError(`items.${index}.name`) }}
+                  <p v-if="fieldError(`items.${index}.account_id`)" class="text-xs text-red-500 mt-1">
+                    {{ fieldError(`items.${index}.account_id`) }}
                   </p>
                 </div>
 
-                <div class="md:col-span-4">
-                  <label class="block text-xs font-medium text-ink mb-1">
+                <!-- Expense Category -->
+                <div class="lg:col-span-2">
+                  <label class="block lg:hidden text-xs font-medium text-ink mb-1">
+                    {{ $t('expenses.category') }} <span class="text-crimson">*</span>
+                  </label>
+                  <SearchableSelect
+                    v-model="item.expense_category_id"
+                    :fetch-options="fetchExpenseCategoryOptions"
+                    :selected-option-data="item._selectedCategory"
+                    :paginate="10"
+                    :placeholder="$t('expenses.selectCategory')"
+                    :clearable="false"
+                    :disabled="isLocked"
+                    @change="(_, opt) => { if (opt) item._selectedCategory = opt; }"
+                  />
+                  <p v-if="fieldError(`items.${index}.expense_category_id`)" class="text-xs text-red-500 mt-1">
+                    {{ fieldError(`items.${index}.expense_category_id`) }}
+                  </p>
+                </div>
+
+                <!-- Reference Number -->
+                <div class="lg:col-span-2">
+                  <label class="block lg:hidden text-xs font-medium text-ink mb-1">
+                    {{ $t('expenses.referenceNumber') }}
+                  </label>
+                  <input
+                    v-model="item.reference_number"
+                    type="text"
+                    maxlength="100"
+                    :disabled="isLocked"
+                    :placeholder="$t('expenses.referenceNumberPlaceholder')"
+                    class="h-10 w-full px-3 rounded-xl border bg-card text-ink text-xs sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-crimson/30"
+                    :class="fieldError(`items.${index}.reference_number`) ? 'border-red-500' : 'border-line'"
+                  />
+                  <p v-if="fieldError(`items.${index}.reference_number`)" class="text-xs text-red-500 mt-1">
+                    {{ fieldError(`items.${index}.reference_number`) }}
+                  </p>
+                </div>
+
+                <!-- Description -->
+                <div class="lg:col-span-2">
+                  <label class="block lg:hidden text-xs font-medium text-ink mb-1">
                     {{ $t('expenses.description') }}
                   </label>
                   <input
@@ -208,12 +242,17 @@
                     maxlength="2000"
                     :disabled="isLocked"
                     :placeholder="$t('expenses.itemDescPlaceholder')"
-                    class="w-full px-3 py-2 rounded-xl border border-line bg-card text-ink text-sm focus:outline-none focus:ring-2 focus:ring-crimson/30"
+                    class="h-10 w-full px-3 rounded-xl border bg-card text-ink text-xs sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-crimson/30"
+                    :class="fieldError(`items.${index}.description`) ? 'border-red-500' : 'border-line'"
                   />
+                  <p v-if="fieldError(`items.${index}.description`)" class="text-xs text-red-500 mt-1">
+                    {{ fieldError(`items.${index}.description`) }}
+                  </p>
                 </div>
 
-                <div class="md:col-span-3">
-                  <label class="block text-xs font-medium text-ink mb-1">
+                <!-- Amount -->
+                <div class="lg:col-span-2">
+                  <label class="block lg:hidden text-xs font-medium text-ink mb-1">
                     {{ $t('expenses.amount') }} <span class="text-crimson">*</span>
                   </label>
                   <input
@@ -224,29 +263,27 @@
                     required
                     :disabled="isLocked"
                     placeholder="0.00"
-                    class="w-full px-3 py-2 rounded-xl border bg-card text-ink text-sm font-mono focus:outline-none focus:ring-2 focus:ring-crimson/30"
+                    class="h-10 w-full px-3 rounded-xl border bg-card text-ink text-xs sm:text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-crimson/30"
                     :class="fieldError(`items.${index}.amount`) ? 'border-red-500' : 'border-line'"
                   />
                   <p v-if="fieldError(`items.${index}.amount`)" class="text-xs text-red-500 mt-1">
                     {{ fieldError(`items.${index}.amount`) }}
                   </p>
                 </div>
-              </div>
 
-              <!-- Item Attachments -->
-              <div class="pt-2 border-t border-line/70 space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs font-medium text-muted flex items-center gap-1.5">
-                    <Paperclip class="w-3.5 h-3.5" />
-                    <span>{{ $t('expenses.itemAttachments') }}</span>
-                  </span>
-
+                <!-- Compact Icon Actions (Attach + Remove) -->
+                <div v-if="!isLocked" class="lg:col-span-1 flex items-center justify-end lg:justify-center gap-1.5 h-10">
                   <label
-                    v-if="!isLocked"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-crimson/50 text-crimson text-xs font-medium hover:bg-crimson/5 cursor-pointer transition-colors"
+                    :title="$t('expenses.attachFiles')"
+                    class="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-card text-muted hover:text-crimson hover:border-crimson/40 cursor-pointer transition-colors"
                   >
-                    <Upload class="w-3.5 h-3.5" />
-                    <span>{{ $t('expenses.attachFiles') }}</span>
+                    <Paperclip class="w-4 h-4" />
+                    <span
+                      v-if="item.existingAttachments.length + item.newFiles.length > 0"
+                      class="absolute -top-1.5 -end-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-crimson px-1 text-[10px] font-bold text-white"
+                    >
+                      {{ item.existingAttachments.length + item.newFiles.length }}
+                    </span>
                     <input
                       type="file"
                       multiple
@@ -255,68 +292,83 @@
                       @change="onFilesSelected(index, $event)"
                     />
                   </label>
-                </div>
 
-                <!-- Existing Saved Attachments (on edit) -->
-                <div v-if="item.existingAttachments.length > 0" class="flex flex-wrap gap-2">
-                  <div
-                    v-for="att in item.existingAttachments"
-                    :key="att.id"
-                    class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs transition-colors"
-                    :class="isAttachmentMarkedRemoved(item, att.id)
-                      ? 'border-red-500/40 bg-red-500/5 text-red-500 line-through opacity-75'
-                      : 'border-line bg-card text-ink'"
+                  <button
+                    type="button"
+                    :disabled="form.items.length <= 1"
+                    @click="removeItem(index)"
+                    :title="form.items.length <= 1 ? $t('expenses.minOneItemRequired') : $t('expenses.removeItem')"
+                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-card transition-colors"
+                    :class="form.items.length <= 1
+                      ? 'text-muted/35 cursor-not-allowed'
+                      : 'text-muted hover:text-red-500 hover:border-red-500/40 cursor-pointer'"
                   >
-                    <FileText v-if="isPdf(att.mime_type)" class="w-3.5 h-3.5 text-crimson shrink-0" />
-                    <ImageIcon v-else class="w-3.5 h-3.5 text-gold shrink-0" />
-                    <button
-                      type="button"
-                      @click="previewExistingAttachment(item.id, att)"
-                      class="max-w-[160px] truncate hover:text-crimson cursor-pointer"
-                      :title="att.original_name"
-                    >
-                      {{ att.original_name }}
-                    </button>
-                    <button
-                      type="button"
-                      @click="downloadExistingAttachment(item.id, att)"
-                      :title="$t('expenses.downloadAttachment')"
-                      class="text-muted hover:text-ink cursor-pointer"
-                    >
-                      <Download class="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      v-if="!isLocked"
-                      type="button"
-                      @click="toggleRemoveExistingAttachment(item, att.id)"
-                      :title="isAttachmentMarkedRemoved(item, att.id) ? $t('expenses.undoRemove') : $t('expenses.remove')"
-                      class="text-muted hover:text-red-500 cursor-pointer"
-                    >
-                      <RotateCcw v-if="isAttachmentMarkedRemoved(item, att.id)" class="w-3.5 h-3.5" />
-                      <X v-else class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    <Trash2 class="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- Attachment Chips (shown only when files exist or attachment validation error occurs) -->
+              <div
+                v-if="item.existingAttachments.length > 0 || item.newFiles.length > 0 || fieldError(`items.${index}.attachments`)"
+                class="pt-2 border-t border-line/60 flex flex-wrap items-center gap-2"
+              >
+                <!-- Existing Saved Attachments (on edit) -->
+                <div
+                  v-for="att in item.existingAttachments"
+                  :key="att.id"
+                  class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-xs transition-colors"
+                  :class="isAttachmentMarkedRemoved(item, att.id)
+                    ? 'border-red-500/40 bg-red-500/5 text-red-500 line-through opacity-75'
+                    : 'border-line bg-card text-ink'"
+                >
+                  <FileText v-if="isPdf(att.mime_type)" class="w-3.5 h-3.5 text-crimson shrink-0" />
+                  <ImageIcon v-else class="w-3.5 h-3.5 text-gold shrink-0" />
+                  <button
+                    type="button"
+                    @click="previewExistingAttachment(item.id, att)"
+                    class="max-w-[160px] truncate hover:text-crimson cursor-pointer"
+                    :title="att.original_name"
+                  >
+                    {{ att.original_name }}
+                  </button>
+                  <button
+                    type="button"
+                    @click="downloadExistingAttachment(item.id, att)"
+                    :title="$t('expenses.downloadAttachment')"
+                    class="text-muted hover:text-ink cursor-pointer"
+                  >
+                    <Download class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    v-if="!isLocked"
+                    type="button"
+                    @click="toggleRemoveExistingAttachment(item, att.id)"
+                    :title="isAttachmentMarkedRemoved(item, att.id) ? $t('expenses.undoRemove') : $t('expenses.remove')"
+                    class="text-muted hover:text-red-500 cursor-pointer"
+                  >
+                    <RotateCcw v-if="isAttachmentMarkedRemoved(item, att.id)" class="w-3.5 h-3.5" />
+                    <X v-else class="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
                 <!-- Newly Staged Files -->
-                <div v-if="item.newFiles.length > 0" class="flex flex-wrap gap-2">
-                  <div
-                    v-for="(file, fileIdx) in item.newFiles"
-                    :key="`${file.name}-${fileIdx}`"
-                    class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-crimson/30 bg-crimson/5 text-ink text-xs"
+                <div
+                  v-for="(file, fileIdx) in item.newFiles"
+                  :key="`${file.name}-${fileIdx}`"
+                  class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-crimson/30 bg-crimson/5 text-ink text-xs"
+                >
+                  <Upload class="w-3 h-3 text-crimson shrink-0" />
+                  <span class="max-w-[180px] truncate">{{ file.name }}</span>
+                  <span class="text-muted">({{ formatFileSize(file.size) }})</span>
+                  <button
+                    v-if="!isLocked"
+                    type="button"
+                    @click="removeNewFile(index, fileIdx)"
+                    class="text-muted hover:text-red-500 cursor-pointer"
                   >
-                    <Upload class="w-3 h-3 text-crimson shrink-0" />
-                    <span class="max-w-[180px] truncate">{{ file.name }}</span>
-                    <span class="text-muted">({{ formatFileSize(file.size) }})</span>
-                    <button
-                      v-if="!isLocked"
-                      type="button"
-                      @click="removeNewFile(index, fileIdx)"
-                      class="text-muted hover:text-red-500 cursor-pointer"
-                    >
-                      <X class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    <X class="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
                 <p v-if="fieldError(`items.${index}.attachments`)" class="text-xs text-red-500">
@@ -387,7 +439,11 @@ import {
   X,
 } from 'lucide-vue-next';
 import SearchableSelect from '../../components/common/SearchableSelect.vue';
-import { createExpenseCategoryFetcher, createContactFetcher } from '../../utils/selectFetchers';
+import {
+  createExpenseCategoryFetcher,
+  createContactFetcher,
+  createPaginatedFetcher,
+} from '../../utils/selectFetchers';
 import api from '../../services/api';
 import { showError, showSuccess } from '../../services/alert';
 
@@ -423,8 +479,8 @@ const generalError = ref('');
 
 const form = reactive({
   expense_number: '',
-  expense_category_id: '',
-  contact_id: '',
+  journal_id: null,
+  contact_id: null,
   expense_date: '',
   notes: '',
   items: [],
@@ -433,18 +489,29 @@ const form = reactive({
 const isEdit = computed(() => Boolean(props.expense?.id));
 const isLocked = computed(() => isEdit.value && props.expense?.status !== 'draft');
 
+const selectedJournalOption = ref(null);
+const selectedContactOption = ref(null);
+
+const fetchJournalOptions = createPaginatedFetcher(
+  '/accounting/journals',
+  () => ({ type: 'Expense', is_active: 1 }),
+  (journal) => ({
+    value: journal.id,
+    label: journal.name,
+    raw: journal,
+  })
+);
+const fetchExpenseAccountOptions = createPaginatedFetcher(
+  '/accounting/accounts',
+  () => ({ account_type_code: 'expenses', is_active: 1 }),
+  (acc) => ({
+    value: acc.id,
+    label: acc.code ? `${acc.code} — ${acc.name}` : acc.name,
+    raw: acc,
+  })
+);
 const fetchExpenseCategoryOptions = createExpenseCategoryFetcher();
-const fetchContactOptions = createContactFetcher({ activeOnly: false });
-
-const selectedCategoryOption = computed(() => {
-  const cat = props.expense?.category || props.categories.find((c) => c.id === form.expense_category_id);
-  return cat ? { value: cat.id, label: cat.name } : null;
-});
-
-const selectedContactOption = computed(() => {
-  const c = props.expense?.contact || props.contacts.find((item) => item.id === form.contact_id);
-  return c ? { value: c.id, label: c.name } : null;
-});
+const fetchContactOptions = createContactFetcher({ isSupplier: true });
 
 const computedTotal = computed(() =>
   form.items.reduce((sum, item) => {
@@ -465,7 +532,11 @@ function createEmptyItem() {
   return {
     _uid: nextUid(),
     id: null,
-    name: '',
+    account_id: null,
+    _selectedAccount: null,
+    expense_category_id: null,
+    _selectedCategory: null,
+    reference_number: '',
     description: '',
     amount: '',
     existingAttachments: [],
@@ -480,14 +551,32 @@ function populateForm() {
 
   if (props.expense) {
     form.expense_number = props.expense.expense_number || '';
-    form.expense_category_id = props.expense.expense_category_id ?? '';
-    form.contact_id = props.expense.contact_id ?? '';
+    form.journal_id = props.expense.journal_id ?? null;
+    selectedJournalOption.value = props.expense.journal
+      ? { value: props.expense.journal.id, label: props.expense.journal.name, raw: props.expense.journal }
+      : null;
+    form.contact_id = props.expense.contact_id ?? null;
+    selectedContactOption.value = props.expense.contact
+      ? { value: props.expense.contact.id, label: props.expense.contact.name, raw: props.expense.contact }
+      : null;
     form.expense_date = (props.expense.expense_date || '').slice(0, 10) || todayIsoDate();
     form.notes = props.expense.notes || '';
     form.items = (props.expense.items || []).map((item) => ({
       _uid: nextUid(),
       id: item.id,
-      name: item.name || '',
+      account_id: item.account_id ?? null,
+      _selectedAccount: item.account
+        ? {
+            value: item.account.id,
+            label: item.account.code ? `${item.account.code} — ${item.account.name}` : item.account.name,
+            raw: item.account,
+          }
+        : null,
+      expense_category_id: item.expense_category_id ?? null,
+      _selectedCategory: item.category
+        ? { value: item.category.id, label: item.category.name, raw: item.category }
+        : null,
+      reference_number: item.reference_number || '',
       description: item.description || '',
       amount: item.amount != null ? String(item.amount) : '',
       existingAttachments: [...(item.attachments || [])],
@@ -499,8 +588,10 @@ function populateForm() {
     }
   } else {
     form.expense_number = '';
-    form.expense_category_id = '';
-    form.contact_id = '';
+    form.journal_id = null;
+    selectedJournalOption.value = null;
+    form.contact_id = null;
+    selectedContactOption.value = null;
     form.expense_date = todayIsoDate();
     form.notes = '';
     form.items = [createEmptyItem()];
@@ -615,15 +706,33 @@ async function submitForm() {
   errors.value = {};
   generalError.value = '';
 
-  if (!form.expense_category_id) {
-    errors.value = { expense_category_id: [t('expenses.categoryRequired')] };
+  const clientErrors = {};
+  if (!form.journal_id) {
+    clientErrors.journal_id = [t('expenses.journalRequired')];
+  }
+
+  form.items.forEach((item, idx) => {
+    if (!item.account_id) {
+      clientErrors[`items.${idx}.account_id`] = [t('expenses.accountRequired')];
+    }
+    if (!item.expense_category_id) {
+      clientErrors[`items.${idx}.expense_category_id`] = [t('expenses.categoryRequired')];
+    }
+    const amt = parseFloat(item.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      clientErrors[`items.${idx}.amount`] = [t('expenses.amountRequired')];
+    }
+  });
+
+  if (Object.keys(clientErrors).length > 0) {
+    errors.value = clientErrors;
     return;
   }
 
   saving.value = true;
   try {
     const payload = new FormData();
-    payload.append('expense_category_id', String(form.expense_category_id));
+    payload.append('journal_id', String(form.journal_id));
     payload.append('contact_id', form.contact_id ? String(form.contact_id) : '');
     payload.append('expense_date', form.expense_date);
     payload.append('notes', form.notes || '');
@@ -632,7 +741,9 @@ async function submitForm() {
       if (item.id != null) {
         payload.append(`items[${idx}][id]`, String(item.id));
       }
-      payload.append(`items[${idx}][name]`, item.name);
+      payload.append(`items[${idx}][account_id]`, String(item.account_id));
+      payload.append(`items[${idx}][expense_category_id]`, String(item.expense_category_id));
+      payload.append(`items[${idx}][reference_number]`, item.reference_number || '');
       payload.append(`items[${idx}][description]`, item.description || '');
       payload.append(`items[${idx}][amount]`, String(item.amount));
 

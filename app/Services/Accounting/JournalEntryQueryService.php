@@ -165,6 +165,15 @@ class JournalEntryQueryService
             $query->where('status', (string) $filters['status']);
         }
 
+        if (array_key_exists('source_type', $filters) && $filters['source_type'] !== null && $filters['source_type'] !== '') {
+            $sourceType = trim((string) $filters['source_type']);
+            if ($sourceType === 'manual') {
+                $query->whereNull('source_type');
+            } else {
+                $query->where('source_type', $sourceType);
+            }
+        }
+
         if (! empty($filters['journal_id'])) {
             $query->where('journal_id', (int) $filters['journal_id']);
         }

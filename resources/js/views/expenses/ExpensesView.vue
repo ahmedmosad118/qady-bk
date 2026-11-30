@@ -52,6 +52,11 @@
                 :active="filters.status === 'posted'"
                 @click="setStatusFilter('posted')"
               />
+              <FilterChip
+                :label="$t('expenses.statuses.cancelled')"
+                :active="filters.status === 'cancelled'"
+                @click="setStatusFilter('cancelled')"
+              />
             </div>
           </div>
 
@@ -238,7 +243,7 @@
                 {{ formatDateOnly(expense.expense_date) }}
               </td>
               <td class="px-5 py-4">
-                <div class="font-bold text-[var(--text)]">{{ expense.category?.name || '—' }}</div>
+                <div class="font-bold text-[var(--text)]">{{ formatExpenseCategories(expense) }}</div>
               </td>
               <td class="px-5 py-4 text-[var(--muted)]">
                 {{ expense.contact?.name || '—' }}
@@ -248,7 +253,9 @@
                   class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold"
                   :class="expense.status === 'posted'
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'"
+                    : expense.status === 'cancelled'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'"
                 >
                   <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
                   {{ $t(`expenses.statuses.${expense.status}`) }}
@@ -481,6 +488,14 @@ const contactOptions = computed(() =>
 function formatAmount(value) {
   const num = Number(value ?? 0);
   return Number.isFinite(num) ? num.toFixed(2) : '0.00';
+}
+
+function formatExpenseCategories(expense) {
+  const names = (expense?.items || [])
+    .map((item) => item.category?.name)
+    .filter(Boolean);
+  const unique = [...new Set(names)];
+  return unique.length > 0 ? unique.join('، ') : '—';
 }
 
 function setStatusFilter(status) {

@@ -29,6 +29,7 @@ class JournalEntryController extends Controller
             'entry_date_from' => $request->input('entry_date_from'),
             'entry_date_to' => $request->input('entry_date_to'),
             'status' => $request->input('status'),
+            'source_type' => $request->input('source_type'),
             'journal_id' => $request->input('journal_id'),
             'fiscal_year_id' => $request->input('fiscal_year_id'),
             'accounting_period_id' => $request->input('accounting_period_id'),

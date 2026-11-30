@@ -12,6 +12,7 @@ return [
     'errors' => [
         'cannot_delete_used_category' => 'Cannot delete this expense category because it is associated with existing expenses.',
         'cannot_modify_posted_expense' => 'Posted expenses cannot be edited or modified.',
+        'cannot_modify_cancelled_expense' => 'Cancelled expenses cannot be edited or modified.',
         'cannot_delete_posted_expense' => 'Posted expenses cannot be deleted.',
         'cannot_delete_cancelled_expense' => 'Cancelled expenses cannot be deleted.',
         'cannot_post_cancelled_expense' => 'Cancelled expenses cannot be posted.',

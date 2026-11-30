@@ -205,16 +205,12 @@
               <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
                 {{ $t('journals.type') }} <span class="text-[var(--crimson)]">*</span>
               </label>
-              <select
+              <SearchableSelect
                 v-model="form.type"
-                required
+                :options="journalTypeOptions"
+                :clearable="false"
                 :disabled="saving"
-                class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm font-semibold text-[var(--text)] outline-none transition focus:border-[var(--crimson)]"
-              >
-                <option v-for="tOpt in journalTypes" :key="tOpt" :value="tOpt">
-                  {{ $t(`journals.types.${tOpt}`) }}
-                </option>
-              </select>
+              />
               <p v-if="errors.type" class="mt-1 text-xs font-semibold text-[var(--crimson)]">{{ errors.type[0] }}</p>
             </div>
           </div>
@@ -272,9 +268,16 @@ import { confirmDelete, showError, showSuccess } from '../../services/alert';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
 import TablePagination from '../../components/ui/TablePagination.vue';
+import SearchableSelect from '../../components/common/SearchableSelect.vue';
 
 const { t } = useI18n();
-const journalTypes = ['Sales', 'Purchase', 'Cash', 'Bank', 'Miscellaneous'];
+const journalTypes = ['Sales', 'Purchase', 'Expense', 'Cash', 'Bank', 'Miscellaneous'];
+const journalTypeOptions = computed(() =>
+  journalTypes.map((tOpt) => ({
+    value: tOpt,
+    label: t(`journals.types.${tOpt}`),
+  }))
+);
 
 const journals = ref([]);
 const loading = ref(false);

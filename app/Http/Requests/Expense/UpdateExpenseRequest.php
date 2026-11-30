@@ -85,8 +85,12 @@ class UpdateExpenseRequest extends FormRequest
             /** @var Expense|null $expense */
             $expense = $this->route('expense');
 
-            if ($expense && ! $expense->isDraft()) {
-                $v->errors()->add('status', __('expenses.errors.cannot_modify_posted_expense'));
+            if ($expense) {
+                if ($expense->isCancelled()) {
+                    $v->errors()->add('status', __('expenses.errors.cannot_modify_cancelled_expense'));
+                } elseif (! $expense->isDraft()) {
+                    $v->errors()->add('status', __('expenses.errors.cannot_modify_posted_expense'));
+                }
             }
 
             $items = $this->input('items');

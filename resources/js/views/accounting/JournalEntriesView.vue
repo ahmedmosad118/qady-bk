@@ -61,6 +61,18 @@
             </div>
           </div>
 
+          <!-- Source Type -->
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('journalEntries.sourceTypeLabel') }}</label>
+            <SearchableSelect
+              v-model="filters.source_type"
+              :options="sourceTypeOptions"
+              :placeholder="$t('common.all')"
+              :clearable="true"
+              @update:modelValue="loadEntries(1)"
+            />
+          </div>
+
           <!-- Entry Number & Reference -->
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -303,11 +315,19 @@
                   >
                     {{ $t('journalEntries.paymentSource') }}
                   </router-link>
+                  <router-link
+                    v-else-if="entry.source_type === 'expense' && entry.source_id"
+                    to="/expenses"
+                    class="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11px] font-bold text-[var(--text)] hover:text-[var(--crimson)]"
+                    :title="$t('journalEntries.expenseSource')"
+                  >
+                    {{ $t('journalEntries.expenseSource') }}
+                  </router-link>
                   <span
                     v-else-if="entry.source_type"
                     class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11px] font-bold text-[var(--muted)]"
                   >
-                    {{ entry.source_type }}
+                    {{ formatSourceType(entry.source_type) }}
                   </span>
                 </div>
               </td>
@@ -341,6 +361,7 @@ import DataTable from '../../components/ui/DataTable.vue';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
 import FilterChip from '../../components/ui/FilterChip.vue';
+import SearchableSelect from '../../components/common/SearchableSelect.vue';
 import JournalEntryFormModal from './JournalEntryFormModal.vue';
 import JournalEntryDetailModal from './JournalEntryDetailModal.vue';
 import {
@@ -358,7 +379,19 @@ import { formatMoney } from '../../utils/format';
 import { extractApiError } from '../../utils/apiError';
 
 const route = useRoute();
-const { t } = useI18n();
+const { t, te } = useI18n();
+
+const sourceTypeOptions = computed(() => [
+  { value: 'expense', label: t('journalEntries.sourceTypes.expense') },
+  { value: 'purchase_invoice', label: t('journalEntries.sourceTypes.purchase_invoice') },
+  { value: 'payment', label: t('journalEntries.sourceTypes.payment') },
+  { value: 'manual', label: t('journalEntries.sourceTypes.manual') },
+]);
+
+function formatSourceType(sourceType) {
+  const key = `journalEntries.sourceTypes.${sourceType}`;
+  return te(key) ? t(key) : sourceType;
+}
 const notify = useNotificationStore();
 
 const entries = ref([]);
@@ -391,6 +424,7 @@ const filters = reactive({
   reference: '',
   entry_date: '',
   status: '',
+  source_type: '',
   journal_id: '',
   fiscal_year_id: '',
   accounting_period_id: '',
@@ -401,6 +435,7 @@ const filters = reactive({
 const activeFiltersCount = computed(() => {
   return [
     filters.status,
+    filters.source_type,
     filters.entry_number,
     filters.label,
     filters.reference,
@@ -458,7 +493,7 @@ async function loadEntries(page = 1) {
       sort_order: filters.sort_order,
     };
 
-    for (const key of ['search', 'entry_number', 'label', 'reference', 'entry_date', 'status', 'journal_id', 'fiscal_year_id', 'accounting_period_id']) {
+    for (const key of ['search', 'entry_number', 'label', 'reference', 'entry_date', 'status', 'source_type', 'journal_id', 'fiscal_year_id', 'accounting_period_id']) {
       if (filters[key]) {
         params[key] = filters[key];
       }
@@ -492,6 +527,7 @@ async function resetFilters() {
   filters.reference = '';
   filters.entry_date = '';
   filters.status = '';
+  filters.source_type = '';
   filters.journal_id = '';
   filters.fiscal_year_id = '';
   filters.accounting_period_id = '';

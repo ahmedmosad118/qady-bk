@@ -12,6 +12,7 @@ return [
     'errors' => [
         'cannot_delete_used_category' => 'لا يمكن حذف تصنيف المصروف لارتباطه بمصروفات مسجلة.',
         'cannot_modify_posted_expense' => 'لا يمكن تعديل أو تغيير مصروف مرحّل.',
+        'cannot_modify_cancelled_expense' => 'لا يمكن تعديل أو تغيير مصروف ملغى.',
         'cannot_delete_posted_expense' => 'لا يمكن حذف مصروف مرحّل.',
         'cannot_delete_cancelled_expense' => 'لا يمكن حذف مصروف ملغى.',
         'cannot_post_cancelled_expense' => 'لا يمكن ترحيل مصروف ملغى.',

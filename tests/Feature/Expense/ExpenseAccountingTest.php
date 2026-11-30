@@ -868,4 +868,80 @@ class ExpenseAccountingTest extends TestCase
             'status' => JournalEntryStatus::Draft->value,
         ]);
     }
+
+    public function test_journal_selector_endpoint_returns_only_active_expense_journals(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $activeExpense2 = Journal::query()->create([
+            'code' => 'EXP-OPS',
+            'name' => 'Operations Expense Journal',
+            'type' => JournalType::Expense,
+            'is_active' => true,
+        ]);
+
+        Journal::query()->create([
+            'code' => 'EXP-INACTIVE',
+            'name' => 'Inactive Expense Journal',
+            'type' => JournalType::Expense,
+            'is_active' => false,
+        ]);
+
+        Journal::query()->create([
+            'code' => 'PUR-TEST',
+            'name' => 'Purchase Journal',
+            'type' => JournalType::Purchase,
+            'is_active' => true,
+        ]);
+
+        $res = $this->getJson('/api/accounting/journals?type=Expense&is_active=1&per_page=10')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $returnedIds = collect($res->json('data'))->pluck('id')->all();
+        $this->assertContains($this->expenseJournal->id, $returnedIds);
+        $this->assertContains($activeExpense2->id, $returnedIds);
+        foreach ($res->json('data') as $row) {
+            $this->assertSame(JournalType::Expense->value, $row['type']);
+            $this->assertTrue((bool) $row['is_active']);
+        }
+
+        // Supports backend search
+        $searchRes = $this->getJson('/api/accounting/journals?type=Expense&is_active=1&search=Operations')
+            ->assertOk();
+        $this->assertCount(1, $searchRes->json('data'));
+        $this->assertSame($activeExpense2->id, $searchRes->json('data.0.id'));
+    }
+
+    public function test_cancelled_expense_update_returns_cancelled_validation_message(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '100.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId = (int) $createRes->json('data.id');
+        $expense = Expense::query()->findOrFail($expenseId);
+
+        app(ExpenseService::class)->cancelExpense($expense, $this->user, 'Cancelled before edit');
+
+        $this->putJson("/api/expenses/{$expenseId}", [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-16',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '200.00',
+            ]],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['status'])
+            ->assertJsonPath('errors.status.0', __('expenses.errors.cannot_modify_cancelled_expense'));
+    }
 }
