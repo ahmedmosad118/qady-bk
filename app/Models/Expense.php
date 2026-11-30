@@ -127,6 +127,14 @@ class Expense extends Model
     }
 
     /**
+     * Scope to cancelled expenses.
+     */
+    public function scopeCancelled(Builder $query): Builder
+    {
+        return $query->where('status', ExpenseStatus::CANCELLED);
+    }
+
+    /**
      * Search expenses by expense number, notes, contact name, or item details.
      */
     public function scopeSearch(Builder $query, ?string $term): Builder
@@ -163,6 +171,11 @@ class Expense extends Model
     public function isPosted(): bool
     {
         return $this->status === ExpenseStatus::POSTED;
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->status === ExpenseStatus::CANCELLED;
     }
 
     public function isEditable(): bool

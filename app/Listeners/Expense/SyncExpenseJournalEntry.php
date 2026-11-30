@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Listeners\Expense;
 
 use App\Enums\Accounting\AccountTypeCode;
+use App\Events\Expense\ExpenseCancelled;
 use App\Events\Expense\ExpenseCreated;
+use App\Events\Expense\ExpenseDeleted;
+use App\Events\Expense\ExpensePosted;
 use App\Events\Expense\ExpenseUpdated;
 use App\Models\Account;
 use App\Models\Expense;
@@ -42,6 +45,31 @@ class SyncExpenseJournalEntry
             $event->expense,
             $payload,
         );
+    }
+
+    public function handlePosted(ExpensePosted $event): void
+    {
+        $payload = $this->buildEntryPayload($event->expense);
+
+        $this->journalEntryService->updateDraftForSource(
+            $event->expense,
+            $payload,
+        );
+
+        $this->journalEntryService->postForSource(
+            $event->expense,
+            $event->user,
+        );
+    }
+
+    public function handleCancelled(ExpenseCancelled $event): void
+    {
+        $this->journalEntryService->deleteDraftForSource($event->expense);
+    }
+
+    public function handleDeleted(ExpenseDeleted $event): void
+    {
+        $this->journalEntryService->deleteDraftForSource($event->expense);
     }
 
     /**

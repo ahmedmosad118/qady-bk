@@ -8,6 +8,7 @@ enum ExpenseStatus: string
 {
     case DRAFT = 'draft';
     case POSTED = 'posted';
+    case CANCELLED = 'cancelled';
 
     /**
      * Get array of all string values.
@@ -27,6 +28,7 @@ enum ExpenseStatus: string
         return match ($this) {
             self::DRAFT => 'Draft',
             self::POSTED => 'Posted',
+            self::CANCELLED => 'Cancelled',
         };
     }
 }

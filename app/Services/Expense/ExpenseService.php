@@ -7,7 +7,10 @@ namespace App\Services\Expense;
 use App\Enums\Accounting\AccountTypeCode;
 use App\Enums\Accounting\JournalType;
 use App\Enums\ExpenseStatus;
+use App\Events\Expense\ExpenseCancelled;
 use App\Events\Expense\ExpenseCreated;
+use App\Events\Expense\ExpenseDeleted;
+use App\Events\Expense\ExpensePosted;
 use App\Events\Expense\ExpenseUpdated;
 use App\Models\Account;
 use App\Models\Contact;
@@ -334,7 +337,76 @@ class ExpenseService
     }
 
     /**
-     * Delete a Draft expense along with all its items and physical attachment files.
+     * Post a Draft expense and its linked Draft Journal Entry atomically.
+     */
+    public function postExpense(Expense $expense, User $user): Expense
+    {
+        return DB::transaction(function () use ($expense, $user): Expense {
+            /** @var Expense $lockedExpense */
+            $lockedExpense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+
+            if ($lockedExpense->isCancelled()) {
+                throw ValidationException::withMessages([
+                    'status' => [__('expenses.errors.cannot_post_cancelled_expense')],
+                ]);
+            }
+
+            if ($lockedExpense->isPosted()) {
+                throw ValidationException::withMessages([
+                    'status' => [__('expenses.errors.expense_already_posted')],
+                ]);
+            }
+
+            ExpensePosted::dispatch($lockedExpense, $user);
+
+            $lockedExpense->update([
+                'status' => ExpenseStatus::POSTED,
+                'posted_by' => $user->id,
+                'posted_at' => now(),
+            ]);
+
+            return $this->repository->findWithRelations($lockedExpense->id);
+        });
+    }
+
+    /**
+     * Cancel a Draft expense and remove its linked Draft Journal Entry atomically.
+     */
+    public function cancelExpense(Expense $expense, User $user, ?string $reason = null): Expense
+    {
+        return DB::transaction(function () use ($expense, $user, $reason): Expense {
+            /** @var Expense $lockedExpense */
+            $lockedExpense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+
+            if ($lockedExpense->isPosted()) {
+                throw ValidationException::withMessages([
+                    'status' => [__('expenses.errors.cannot_cancel_posted_expense')],
+                ]);
+            }
+
+            if ($lockedExpense->isCancelled()) {
+                throw ValidationException::withMessages([
+                    'status' => [__('expenses.errors.expense_already_cancelled')],
+                ]);
+            }
+
+            if ($reason !== null && trim($reason) !== '') {
+                $trimmed = trim($reason);
+                $prefix = $lockedExpense->notes ? $lockedExpense->notes."\n" : '';
+                $lockedExpense->notes = $prefix.__('expenses.messages.cancellation_reason_note', ['reason' => $trimmed]);
+            }
+
+            $lockedExpense->status = ExpenseStatus::CANCELLED;
+            $lockedExpense->save();
+
+            ExpenseCancelled::dispatch($lockedExpense, $user);
+
+            return $this->repository->findWithRelations($lockedExpense->id);
+        });
+    }
+
+    /**
+     * Delete a Draft expense along with its linked Draft Journal Entry, items, and physical attachment files.
      */
     public function deleteExpense(Expense $expense): bool
     {
@@ -345,11 +417,19 @@ class ExpenseService
                 ->lockForUpdate()
                 ->findOrFail($expense->id);
 
-            if (! $lockedExpense->isDraft()) {
+            if ($lockedExpense->isPosted()) {
                 throw ValidationException::withMessages([
                     'status' => [__('expenses.errors.cannot_delete_posted_expense')],
                 ]);
             }
+
+            if ($lockedExpense->isCancelled()) {
+                throw ValidationException::withMessages([
+                    'status' => [__('expenses.errors.cannot_delete_cancelled_expense')],
+                ]);
+            }
+
+            ExpenseDeleted::dispatch($lockedExpense);
 
             $attachments = $lockedExpense->items->flatMap(fn (ExpenseItem $item): Collection => $item->attachments);
             $this->attachmentService->schedulePhysicalDeletion($attachments);
