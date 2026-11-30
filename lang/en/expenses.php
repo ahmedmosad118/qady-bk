@@ -3,6 +3,8 @@
 return [
     'created_successfully' => 'Expense created successfully.',
     'updated_successfully' => 'Expense updated successfully.',
+    'posted_successfully' => 'Expense posted successfully.',
+    'cancelled_successfully' => 'Expense cancelled successfully.',
     'deleted_successfully' => 'Expense deleted successfully.',
     'category_created_successfully' => 'Expense category created successfully.',
     'category_updated_successfully' => 'Expense category updated successfully.',

@@ -293,6 +293,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ExternalLink, Eye, Plus } from 'lucide-vue-next';
 import SearchableSelect from '../../components/common/SearchableSelect.vue';
@@ -308,6 +309,8 @@ import { formatDateOnly } from '../../utils/date';
 import { createContactFetcher, createPaginatedFetcher } from '../../utils/selectFetchers';
 
 const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
 
 const payments = ref([]);
 const loading = ref(false);
@@ -447,5 +450,12 @@ const openDetailModal = (payment) => {
 
 onMounted(() => {
   loadPayments(1);
+  const openId = Number(route.query.open);
+  if (Number.isInteger(openId) && openId > 0) {
+    openDetailModal({ id: openId });
+    const nextQuery = { ...route.query };
+    delete nextQuery.open;
+    router.replace({ query: nextQuery });
+  }
 });
 </script>

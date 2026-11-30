@@ -75,6 +75,14 @@ class StorePaymentRequest extends FormRequest
         $paymentType = (string) $this->input('payment_type', '');
         $isTransfer = $paymentType === PaymentType::TRANSFER->value;
         $isSend = $paymentType === PaymentType::SEND->value;
+        $rawAllocations = $this->input('allocations');
+        $hasExpenseAllocation = $isSend && is_array($rawAllocations) && collect($rawAllocations)->contains(
+            static fn (mixed $row): bool => is_array($row) && ! empty($row['expense_id'])
+        );
+        $hasInvoiceAllocation = $isSend && is_array($rawAllocations) && collect($rawAllocations)->contains(
+            static fn (mixed $row): bool => is_array($row) && ! empty($row['purchase_invoice_id'])
+        );
+        $contactOptionalForExpense = $hasExpenseAllocation && ! $hasInvoiceAllocation;
 
         $mustBeNullClosure = static function (string $errorKey): Closure {
             return static function (string $attribute, mixed $value, Closure $fail) use ($errorKey): void {
@@ -108,7 +116,7 @@ class StorePaymentRequest extends FormRequest
             'contact_id' => $isTransfer
                 ? ['nullable', $mustBeNullClosure('payments.errors.transfer_related_must_be_null')]
                 : [
-                    'required',
+                    $contactOptionalForExpense ? 'nullable' : 'required',
                     'integer',
                     Rule::exists('contacts', 'id')->where(function ($q) use ($isSend): void {
                         $q->where('is_active', true)->whereNull('deleted_at');
@@ -183,8 +191,26 @@ class StorePaymentRequest extends FormRequest
         ];
 
         if ($isSend) {
-            $rules['allocations.*.purchase_invoice_id'] = ['required', 'integer', 'distinct', 'exists:purchase_invoices,id'];
+            $rules['allocations.*.purchase_invoice_id'] = ['nullable', 'integer', 'distinct', 'exists:purchase_invoices,id'];
+            $rules['allocations.*.expense_id'] = ['nullable', 'integer', 'distinct', 'exists:expenses,id'];
             $rules['allocations.*.allocated_amount'] = ['required', 'numeric', 'gt:0'];
+            $rules['allocations'][] = static function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_array($value)) {
+                    return;
+                }
+                foreach (array_values($value) as $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+                    $hasInvoice = ! empty($row['purchase_invoice_id']);
+                    $hasExpense = ! empty($row['expense_id']);
+                    if ($hasInvoice === $hasExpense) {
+                        $fail((string) __('payments.errors.allocation_target_conflict'));
+
+                        return;
+                    }
+                }
+            };
         } else {
             $rules['allocations'][] = static function (string $attribute, mixed $value, Closure $fail) use ($isTransfer): void {
                 if (is_array($value) && $value !== []) {

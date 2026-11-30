@@ -49,13 +49,7 @@ class ProductRepository
             $query->where('show_in_shop', filter_var($filters['show_in_shop'], FILTER_VALIDATE_BOOLEAN));
         }
 
-        $sortBy = in_array($filters['sort_by'] ?? null, ['name', 'barcode', 'selling_price', 'purchase_price', 'created_at'], true)
-            ? (string) $filters['sort_by']
-            : 'id';
-
-        $sortOrder = strtolower((string) ($filters['sort_order'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
-
-        return $query->orderBy($sortBy, $sortOrder);
+        return $query->orderBy('id', 'desc');
     }
 
     /**

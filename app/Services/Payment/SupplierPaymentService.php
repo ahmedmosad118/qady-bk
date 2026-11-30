@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Enums\Accounting\AccountTypeCode;
 use App\Enums\Accounting\JournalType;
+use App\Enums\ExpenseStatus;
 use App\Enums\Payment\PaymentRelatedType;
 use App\Enums\Payment\PaymentStatus;
 use App\Enums\Payment\PaymentType;
@@ -17,6 +18,7 @@ use App\Events\Payment\PaymentPosted;
 use App\Events\Payment\PaymentUpdated;
 use App\Models\Account;
 use App\Models\Contact;
+use App\Models\Expense;
 use App\Models\Journal;
 use App\Models\Payment;
 use App\Models\PaymentAllocation;
@@ -155,7 +157,11 @@ class SupplierPaymentService
         return DB::transaction(function () use ($data, $user): Payment {
             $this->assertSupplierPaymentClassification($data);
 
-            $supplier = $this->resolveActiveSupplier((int) ($data['contact_id'] ?? 0));
+            $rawAllocations = is_array($data['allocations'] ?? null) ? $data['allocations'] : [];
+            $isExpenseOnly = $this->isExpenseOnlyAllocationPayload($rawAllocations);
+            $supplier = ($isExpenseOnly && empty($data['contact_id']))
+                ? null
+                : $this->resolveActiveSupplier((int) ($data['contact_id'] ?? 0));
             $paymentMethod = $this->resolveActivePaymentMethod((int) ($data['payment_method_id'] ?? 0));
             $journal = $this->resolveActivePaymentJournal((int) ($data['journal_id'] ?? 0));
 
@@ -163,8 +169,8 @@ class SupplierPaymentService
             $amount = $this->parsePositiveAmount($data['amount'] ?? 0, 'amount', 'payments.errors.amount_must_be_positive');
 
             $preparedAllocations = $this->validateAndPrepareAllocations(
-                $data['allocations'] ?? [],
-                $supplier->id,
+                $rawAllocations,
+                $supplier?->id,
                 $amount,
             );
 
@@ -181,7 +187,7 @@ class SupplierPaymentService
                 'payment_number' => $paymentNumber,
                 'payment_type' => PaymentType::SEND,
                 'related_type' => PaymentRelatedType::SUPPLIER,
-                'contact_id' => $supplier->id,
+                'contact_id' => $supplier?->id,
                 'account_id' => null,
                 'payment_method_id' => $paymentMethod->id,
                 'journal_id' => $journal->id,
@@ -199,7 +205,9 @@ class SupplierPaymentService
 
             $this->insertAllocations($payment, $preparedAllocations);
 
-            $payment->setRelation('contact', $supplier);
+            if ($supplier !== null) {
+                $payment->setRelation('contact', $supplier);
+            }
             $payment->setRelation('paymentMethod', $paymentMethod);
             $payment->setRelation('journal', $journal);
 
@@ -228,7 +236,11 @@ class SupplierPaymentService
 
             $this->assertSupplierPaymentClassification($data);
 
-            $supplier = $this->resolveActiveSupplier((int) ($data['contact_id'] ?? 0));
+            $rawAllocations = is_array($data['allocations'] ?? null) ? $data['allocations'] : [];
+            $isExpenseOnly = $this->isExpenseOnlyAllocationPayload($rawAllocations);
+            $supplier = ($isExpenseOnly && empty($data['contact_id']))
+                ? null
+                : $this->resolveActiveSupplier((int) ($data['contact_id'] ?? 0));
             $paymentMethod = $this->resolveActivePaymentMethod((int) ($data['payment_method_id'] ?? 0));
             $journal = $this->resolveActivePaymentJournal((int) ($data['journal_id'] ?? 0));
 
@@ -236,8 +248,8 @@ class SupplierPaymentService
             $amount = $this->parsePositiveAmount($data['amount'] ?? 0, 'amount', 'payments.errors.amount_must_be_positive');
 
             $preparedAllocations = $this->validateAndPrepareAllocations(
-                $data['allocations'] ?? [],
-                $supplier->id,
+                $rawAllocations,
+                $supplier?->id,
                 $amount,
                 $lockedPayment->id,
             );
@@ -245,7 +257,7 @@ class SupplierPaymentService
             $lockedPayment->update([
                 'payment_type' => PaymentType::SEND,
                 'related_type' => PaymentRelatedType::SUPPLIER,
-                'contact_id' => $supplier->id,
+                'contact_id' => $supplier?->id,
                 'account_id' => null,
                 'payment_method_id' => $paymentMethod->id,
                 'journal_id' => $journal->id,
@@ -262,7 +274,11 @@ class SupplierPaymentService
             $lockedPayment->allocations()->delete();
             $this->insertAllocations($lockedPayment, $preparedAllocations);
 
-            $lockedPayment->setRelation('contact', $supplier);
+            if ($supplier !== null) {
+                $lockedPayment->setRelation('contact', $supplier);
+            } else {
+                $lockedPayment->unsetRelation('contact');
+            }
             $lockedPayment->setRelation('paymentMethod', $paymentMethod);
             $lockedPayment->setRelation('journal', $journal);
 
@@ -296,20 +312,37 @@ class SupplierPaymentService
                 'account_id' => $lockedPayment->account_id,
             ]);
 
-            $supplier = $this->resolveActiveSupplier((int) ($lockedPayment->contact_id ?? 0));
+            $expenseMorph = (new Expense)->getMorphClass();
+            $rawAllocations = $lockedPayment->allocations->map(static function (PaymentAllocation $allocation) use ($expenseMorph): array {
+                if ($allocation->allocatable_type === $expenseMorph) {
+                    return [
+                        'expense_id' => $allocation->allocatable_id,
+                        'allocated_amount' => $allocation->allocated_amount,
+                    ];
+                }
+
+                return [
+                    'purchase_invoice_id' => $allocation->allocatable_id,
+                    'allocated_amount' => $allocation->allocated_amount,
+                ];
+            })->all();
+
+            $isExpenseOnly = $this->isExpenseOnlyAllocationPayload($rawAllocations);
+            $supplier = ($isExpenseOnly && $lockedPayment->contact_id === null)
+                ? null
+                : $this->resolveActiveSupplier((int) ($lockedPayment->contact_id ?? 0));
             $paymentMethod = $this->resolveActivePaymentMethod((int) ($lockedPayment->payment_method_id ?? 0));
             $journal = $this->resolveActivePaymentJournal((int) ($lockedPayment->journal_id ?? 0));
 
             $amount = $this->parsePositiveAmount($lockedPayment->amount, 'amount', 'payments.errors.amount_must_be_positive');
 
-            $rawAllocations = $lockedPayment->allocations->map(static fn (PaymentAllocation $allocation): array => [
-                'purchase_invoice_id' => $allocation->allocatable_id,
-                'allocated_amount' => $allocation->allocated_amount,
-            ])->all();
+            $this->validateAndPrepareAllocations($rawAllocations, $supplier?->id, $amount, $lockedPayment->id);
 
-            $this->validateAndPrepareAllocations($rawAllocations, $supplier->id, $amount, $lockedPayment->id);
-
-            $lockedPayment->setRelation('contact', $supplier);
+            if ($supplier !== null) {
+                $lockedPayment->setRelation('contact', $supplier);
+            } else {
+                $lockedPayment->unsetRelation('contact');
+            }
             $lockedPayment->setRelation('paymentMethod', $paymentMethod);
             $lockedPayment->setRelation('journal', $journal);
 
@@ -514,14 +547,39 @@ class SupplierPaymentService
     }
 
     /**
-     * Validate allocation rows, lock target Purchase Invoices in ascending ID order, and verify balances.
+     * @param  array<int, mixed>  $rawAllocations
+     */
+    private function isExpenseOnlyAllocationPayload(array $rawAllocations): bool
+    {
+        if ($rawAllocations === []) {
+            return false;
+        }
+
+        $hasExpense = false;
+        foreach ($rawAllocations as $row) {
+            if (! is_array($row)) {
+                return false;
+            }
+            if (! empty($row['purchase_invoice_id'])) {
+                return false;
+            }
+            if (! empty($row['expense_id'])) {
+                $hasExpense = true;
+            }
+        }
+
+        return $hasExpense;
+    }
+
+    /**
+     * Validate allocation rows, lock target Purchase Invoices / Expenses in ascending ID order, and verify balances.
      *
      * @param  array<int, mixed>  $rawAllocations
      * @return list<array{allocatable_type: string, allocatable_id: int, allocated_amount: string}>
      */
     private function validateAndPrepareAllocations(
         array $rawAllocations,
-        int $supplierId,
+        ?int $supplierId,
         string $paymentAmount,
         ?int $ignorePaymentId = null,
     ): array {
@@ -530,25 +588,23 @@ class SupplierPaymentService
         }
 
         $invoiceIds = [];
-        $parsedRows = [];
+        $expenseIds = [];
+        $invoiceRows = [];
+        $expenseRows = [];
 
         foreach (array_values($rawAllocations) as $index => $row) {
             if (! is_array($row)) {
                 throw ValidationException::withMessages([
-                    "allocations.{$index}" => [(string) __('payments.errors.invoice_not_found')],
+                    "allocations.{$index}" => [(string) __('payments.errors.allocation_target_conflict')],
                 ]);
             }
 
             $invoiceId = (int) ($row['purchase_invoice_id'] ?? 0);
-            if ($invoiceId <= 0) {
-                throw ValidationException::withMessages([
-                    "allocations.{$index}.purchase_invoice_id" => [(string) __('payments.errors.invoice_not_found')],
-                ]);
-            }
+            $expenseId = (int) ($row['expense_id'] ?? 0);
 
-            if (in_array($invoiceId, $invoiceIds, true)) {
+            if (($invoiceId > 0 && $expenseId > 0) || ($invoiceId <= 0 && $expenseId <= 0)) {
                 throw ValidationException::withMessages([
-                    "allocations.{$index}.purchase_invoice_id" => [(string) __('payments.errors.duplicate_invoice_allocation')],
+                    "allocations.{$index}" => [(string) __('payments.errors.allocation_target_conflict')],
                 ]);
             }
 
@@ -558,29 +614,171 @@ class SupplierPaymentService
                 'payments.errors.allocated_amount_must_be_positive',
             );
 
-            $invoiceIds[] = $invoiceId;
-            $parsedRows[] = [
-                'index' => $index,
-                'invoice_id' => $invoiceId,
-                'allocated_amount' => $allocatedAmount,
-            ];
+            if ($invoiceId > 0) {
+                if (in_array($invoiceId, $invoiceIds, true)) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$index}.purchase_invoice_id" => [(string) __('payments.errors.duplicate_invoice_allocation')],
+                    ]);
+                }
+
+                $invoiceIds[] = $invoiceId;
+                $invoiceRows[] = [
+                    'index' => $index,
+                    'invoice_id' => $invoiceId,
+                    'allocated_amount' => $allocatedAmount,
+                ];
+            } else {
+                if (in_array($expenseId, $expenseIds, true)) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$index}.expense_id" => [(string) __('payments.errors.duplicate_expense_allocation')],
+                    ]);
+                }
+
+                $expenseIds[] = $expenseId;
+                $expenseRows[] = [
+                    'index' => $index,
+                    'expense_id' => $expenseId,
+                    'allocated_amount' => $allocatedAmount,
+                ];
+            }
         }
 
-        // Lock target invoices in ascending ID order to prevent deadlocks and concurrent over-allocation.
-        $sortedIds = $invoiceIds;
-        sort($sortedIds, SORT_NUMERIC);
+        $allocationsTotal = Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
+        $prepared = [];
 
-        $invoices = PurchaseInvoice::query()
-            ->whereIn('id', $sortedIds)
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get()
-            ->keyBy('id');
+        if ($invoiceRows !== []) {
+            $sortedIds = $invoiceIds;
+            sort($sortedIds, SORT_NUMERIC);
 
-        $morphType = (new PurchaseInvoice)->getMorphClass();
+            $invoices = PurchaseInvoice::query()
+                ->whereIn('id', $sortedIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
 
-        // Use a locking current read on draft + posted allocations so MySQL REPEATABLE READ
-        // sees the latest committed payments rather than an older transaction snapshot.
+            $invoiceMorph = (new PurchaseInvoice)->getMorphClass();
+            $paidByInvoice = $this->sumLockedAllocations($invoiceMorph, $sortedIds, $ignorePaymentId);
+
+            foreach ($invoiceRows as $row) {
+                $idx = $row['index'];
+                $invoiceId = $row['invoice_id'];
+                /** @var PurchaseInvoice|null $invoice */
+                $invoice = $invoices->get($invoiceId);
+
+                if (! $invoice) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_not_found')],
+                    ]);
+                }
+
+                if ($invoice->status !== PurchaseInvoiceStatus::POSTED) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_not_posted')],
+                    ]);
+                }
+
+                if ($supplierId === null || (int) $invoice->supplier_id !== $supplierId) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_supplier_mismatch')],
+                    ]);
+                }
+
+                $invoiceTotal = Decimal::fromNumeric($invoice->total, Decimal::MONEY_SCALE);
+                $alreadyPaid = $paidByInvoice[$invoiceId] ?? Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
+                $outstanding = Decimal::sub($invoiceTotal, $alreadyPaid, Decimal::MONEY_SCALE);
+
+                if (Decimal::comp($row['allocated_amount'], $outstanding, Decimal::MONEY_SCALE) > 0) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.allocated_amount" => [(string) __('payments.errors.allocation_exceeds_outstanding')],
+                    ]);
+                }
+
+                $allocationsTotal = Decimal::add($allocationsTotal, $row['allocated_amount'], Decimal::MONEY_SCALE);
+
+                $prepared[] = [
+                    'allocatable_type' => $invoiceMorph,
+                    'allocatable_id' => $invoiceId,
+                    'allocated_amount' => $row['allocated_amount'],
+                ];
+            }
+        }
+
+        if ($expenseRows !== []) {
+            $sortedExpenseIds = $expenseIds;
+            sort($sortedExpenseIds, SORT_NUMERIC);
+
+            $expenses = Expense::query()
+                ->whereIn('id', $sortedExpenseIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $expenseMorph = (new Expense)->getMorphClass();
+            $paidByExpense = $this->sumLockedAllocations($expenseMorph, $sortedExpenseIds, $ignorePaymentId);
+
+            foreach ($expenseRows as $row) {
+                $idx = $row['index'];
+                $expenseId = $row['expense_id'];
+                /** @var Expense|null $expense */
+                $expense = $expenses->get($expenseId);
+
+                if (! $expense) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.expense_id" => [(string) __('payments.errors.expense_not_found')],
+                    ]);
+                }
+
+                if ($expense->status !== ExpenseStatus::POSTED) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.expense_id" => [(string) __('payments.errors.expense_not_posted')],
+                    ]);
+                }
+
+                if ($expense->contact_id !== null && (int) $expense->contact_id !== $supplierId) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.expense_id" => [(string) __('payments.errors.expense_supplier_mismatch')],
+                    ]);
+                }
+
+                $expenseTotal = Decimal::fromNumeric($expense->total, Decimal::MONEY_SCALE);
+                $alreadyPaid = $paidByExpense[$expenseId] ?? Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
+                $outstanding = Decimal::sub($expenseTotal, $alreadyPaid, Decimal::MONEY_SCALE);
+
+                if (Decimal::comp($row['allocated_amount'], $outstanding, Decimal::MONEY_SCALE) > 0) {
+                    throw ValidationException::withMessages([
+                        "allocations.{$idx}.allocated_amount" => [(string) __('payments.errors.allocation_exceeds_outstanding')],
+                    ]);
+                }
+
+                $allocationsTotal = Decimal::add($allocationsTotal, $row['allocated_amount'], Decimal::MONEY_SCALE);
+
+                $prepared[] = [
+                    'allocatable_type' => $expenseMorph,
+                    'allocatable_id' => $expenseId,
+                    'allocated_amount' => $row['allocated_amount'],
+                ];
+            }
+        }
+
+        if (Decimal::comp($allocationsTotal, $paymentAmount, Decimal::MONEY_SCALE) !== 0) {
+            throw ValidationException::withMessages([
+                'allocations' => [(string) __('payments.errors.allocations_total_mismatch')],
+            ]);
+        }
+
+        return $prepared;
+    }
+
+    /**
+     * Lock and sum active (Draft + Posted) allocations for a given morph target.
+     *
+     * @param  list<int>  $sortedIds
+     * @return array<int, string>
+     */
+    private function sumLockedAllocations(string $morphType, array $sortedIds, ?int $ignorePaymentId = null): array
+    {
         $allocationQuery = PaymentAllocation::query()
             ->join('payments', 'payments.id', '=', 'payment_allocations.payment_id')
             ->where('payment_allocations.allocatable_type', $morphType)
@@ -591,75 +789,23 @@ class SupplierPaymentService
             $allocationQuery->where('payments.id', '!=', $ignorePaymentId);
         }
 
-        $postedAllocationRows = $allocationQuery
+        $rows = $allocationQuery
             ->orderBy('payment_allocations.id')
             ->lockForUpdate()
             ->get(['payment_allocations.allocatable_id', 'payment_allocations.allocated_amount']);
 
-        $postedPaidByInvoice = [];
-        foreach ($postedAllocationRows as $allocRow) {
-            $allocInvoiceId = (int) $allocRow->allocatable_id;
-            $currentSum = $postedPaidByInvoice[$allocInvoiceId] ?? Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
-            $postedPaidByInvoice[$allocInvoiceId] = Decimal::add(
+        $paidById = [];
+        foreach ($rows as $allocRow) {
+            $targetId = (int) $allocRow->allocatable_id;
+            $currentSum = $paidById[$targetId] ?? Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
+            $paidById[$targetId] = Decimal::add(
                 $currentSum,
                 Decimal::fromNumeric($allocRow->allocated_amount, Decimal::MONEY_SCALE),
                 Decimal::MONEY_SCALE,
             );
         }
 
-        $allocationsTotal = Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
-        $prepared = [];
-
-        foreach ($parsedRows as $row) {
-            $idx = $row['index'];
-            $invoiceId = $row['invoice_id'];
-            /** @var PurchaseInvoice|null $invoice */
-            $invoice = $invoices->get($invoiceId);
-
-            if (! $invoice) {
-                throw ValidationException::withMessages([
-                    "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_not_found')],
-                ]);
-            }
-
-            if ($invoice->status !== PurchaseInvoiceStatus::POSTED) {
-                throw ValidationException::withMessages([
-                    "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_not_posted')],
-                ]);
-            }
-
-            if ((int) $invoice->supplier_id !== $supplierId) {
-                throw ValidationException::withMessages([
-                    "allocations.{$idx}.purchase_invoice_id" => [(string) __('payments.errors.invoice_supplier_mismatch')],
-                ]);
-            }
-
-            $invoiceTotal = Decimal::fromNumeric($invoice->total, Decimal::MONEY_SCALE);
-            $alreadyPaid = $postedPaidByInvoice[$invoiceId] ?? Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
-            $outstanding = Decimal::sub($invoiceTotal, $alreadyPaid, Decimal::MONEY_SCALE);
-
-            if (Decimal::comp($row['allocated_amount'], $outstanding, Decimal::MONEY_SCALE) > 0) {
-                throw ValidationException::withMessages([
-                    "allocations.{$idx}.allocated_amount" => [(string) __('payments.errors.allocation_exceeds_outstanding')],
-                ]);
-            }
-
-            $allocationsTotal = Decimal::add($allocationsTotal, $row['allocated_amount'], Decimal::MONEY_SCALE);
-
-            $prepared[] = [
-                'allocatable_type' => $morphType,
-                'allocatable_id' => $invoiceId,
-                'allocated_amount' => $row['allocated_amount'],
-            ];
-        }
-
-        if (Decimal::comp($allocationsTotal, $paymentAmount, Decimal::MONEY_SCALE) !== 0) {
-            throw ValidationException::withMessages([
-                'allocations' => [(string) __('payments.errors.allocations_total_mismatch')],
-            ]);
-        }
-
-        return $prepared;
+        return $paidById;
     }
 
     /**

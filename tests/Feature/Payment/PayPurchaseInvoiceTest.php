@@ -10,6 +10,7 @@ use App\Enums\Accounting\FiscalYearStatus;
 use App\Enums\Accounting\JournalEntryStatus;
 use App\Enums\Accounting\JournalType;
 use App\Enums\Payment\PaymentStatus;
+use App\Enums\PurchaseInvoicePaymentStatus;
 use App\Models\Account;
 use App\Models\AccountingPeriod;
 use App\Models\Contact;
@@ -449,5 +450,72 @@ class PayPurchaseInvoiceTest extends TestCase
         $this->getJson("/api/purchase-invoices/{$invoice->id}")
             ->assertOk()
             ->assertJsonPath('data.outstanding_amount', '1000.00');
+    }
+
+    public function test_purchase_invoice_payment_status_and_filtering(): void
+    {
+        $supplier = $this->createSupplier('مورد حالات الدفع');
+
+        $draftInvoice = $this->createInvoice($supplier, 500.00, false);
+        $unpaidInvoice = $this->createInvoice($supplier, 1000.00, true);
+        $partialInvoice = $this->createInvoice($supplier, 1000.00, true);
+        $paidInvoice = $this->createInvoice($supplier, 800.00, true);
+
+        $this->postJson('/api/payments', [
+            'payment_type' => 'send',
+            'related_type' => 'supplier',
+            'contact_id' => $supplier->id,
+            'account_id' => null,
+            'payment_method_id' => $this->cashMethod->id,
+            'journal_id' => $this->cashJournal->id,
+            'payment_date' => '2026-11-18',
+            'amount' => '350.00',
+            'allocations' => [['purchase_invoice_id' => $partialInvoice->id, 'allocated_amount' => '350.00']],
+        ])->assertCreated();
+
+        $this->postJson('/api/payments', [
+            'payment_type' => 'send',
+            'related_type' => 'supplier',
+            'contact_id' => $supplier->id,
+            'account_id' => null,
+            'payment_method_id' => $this->cashMethod->id,
+            'journal_id' => $this->cashJournal->id,
+            'payment_date' => '2026-11-18',
+            'amount' => '800.00',
+            'allocations' => [['purchase_invoice_id' => $paidInvoice->id, 'allocated_amount' => '800.00']],
+        ])->assertCreated();
+
+        $this->getJson("/api/purchase-invoices/{$draftInvoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', null);
+
+        $this->getJson("/api/purchase-invoices/{$unpaidInvoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', PurchaseInvoicePaymentStatus::UNPAID->value);
+
+        $this->getJson("/api/purchase-invoices/{$partialInvoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', PurchaseInvoicePaymentStatus::PARTIALLY_PAID->value)
+            ->assertJsonPath('data.outstanding_amount', '650.00');
+
+        $this->getJson("/api/purchase-invoices/{$paidInvoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', PurchaseInvoicePaymentStatus::PAID->value)
+            ->assertJsonPath('data.outstanding_amount', '0.00');
+
+        $unpaidIds = collect($this->getJson('/api/purchase-invoices?payment_status=unpaid')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+        $this->assertSame([$unpaidInvoice->id], $unpaidIds);
+
+        $partialIds = collect($this->getJson('/api/purchase-invoices?payment_status=partially_paid')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+        $this->assertSame([$partialInvoice->id], $partialIds);
+
+        $paidIds = collect($this->getJson('/api/purchase-invoices?payment_status=paid')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+        $this->assertSame([$paidInvoice->id], $paidIds);
     }
 }

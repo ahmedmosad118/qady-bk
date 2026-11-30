@@ -302,6 +302,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/{expense}', [ExpenseController::class, 'show']);
         Route::put('/{expense}', [ExpenseController::class, 'update']);
         Route::delete('/{expense}', [ExpenseController::class, 'destroy']);
+        Route::post('/{expense}/post', [ExpenseController::class, 'post']);
+        Route::post('/{expense}/cancel', [ExpenseController::class, 'cancel']);
 
         Route::post('/{expense}/items/{item}/attachments', [ExpenseAttachmentController::class, 'upload']);
         Route::get('/{expense}/items/{item}/attachments/{attachment}/view', [ExpenseAttachmentController::class, 'view']);

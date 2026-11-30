@@ -3,6 +3,8 @@
 return [
     'created_successfully' => 'تم إنشاء المصروف بنجاح.',
     'updated_successfully' => 'تم تحديث المصروف بنجاح.',
+    'posted_successfully' => 'تم ترحيل المصروف بنجاح.',
+    'cancelled_successfully' => 'تم إلغاء المصروف بنجاح.',
     'deleted_successfully' => 'تم حذف المصروف بنجاح.',
     'category_created_successfully' => 'تم إنشاء تصنيف المصروف بنجاح.',
     'category_updated_successfully' => 'تم تحديث تصنيف المصروف بنجاح.',

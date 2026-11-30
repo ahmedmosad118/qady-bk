@@ -50,6 +50,7 @@ class PurchaseInvoiceController extends Controller implements HasMiddleware
             'supplier_id' => $request->input('supplier_id'),
             'purchase_order_id' => $request->input('purchase_order_id'),
             'status' => $request->input('status'),
+            'payment_status' => $request->input('payment_status'),
             'invoice_date_from' => $request->input('invoice_date_from'),
             'invoice_date_to' => $request->input('invoice_date_to'),
             'due_date_from' => $request->input('due_date_from'),

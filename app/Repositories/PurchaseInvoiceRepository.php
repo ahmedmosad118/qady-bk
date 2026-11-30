@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Enums\Payment\PaymentStatus;
+use App\Enums\PurchaseInvoicePaymentStatus;
+use App\Enums\PurchaseInvoiceStatus;
 use App\Models\PaymentAllocation;
 use App\Models\PurchaseInvoice;
 use App\Support\Decimal;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class PurchaseInvoiceRepository
@@ -47,6 +50,13 @@ class PurchaseInvoiceRepository
 
         if (! empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);
+        }
+
+        if (! empty($filters['payment_status'])) {
+            $paymentStatus = PurchaseInvoicePaymentStatus::tryFrom((string) $filters['payment_status']);
+            if ($paymentStatus !== null) {
+                $this->applyPaymentStatusFilter($query, $paymentStatus);
+            }
         }
 
         if (! empty($filters['invoice_date_from'])) {
@@ -138,6 +148,59 @@ class PurchaseInvoiceRepository
 
             $invoice->setAttribute('paid_amount', $paid);
             $invoice->setAttribute('outstanding_amount', $outstanding);
+            $invoice->setAttribute('payment_status', $this->resolvePaymentStatus($invoice, $paid, $outstanding)?->value);
         }
+    }
+
+    /**
+     * Resolve the payment status for a purchase invoice.
+     */
+    private function resolvePaymentStatus(
+        PurchaseInvoice $invoice,
+        string $paid,
+        string $outstanding,
+    ): ?PurchaseInvoicePaymentStatus {
+        if ($invoice->status !== PurchaseInvoiceStatus::POSTED) {
+            return null;
+        }
+
+        $zero = Decimal::fromNumeric(0, Decimal::MONEY_SCALE);
+
+        if (Decimal::comp($outstanding, $zero, Decimal::MONEY_SCALE) <= 0) {
+            return PurchaseInvoicePaymentStatus::PAID;
+        }
+
+        if (Decimal::comp($paid, $zero, Decimal::MONEY_SCALE) > 0) {
+            return PurchaseInvoicePaymentStatus::PARTIALLY_PAID;
+        }
+
+        return PurchaseInvoicePaymentStatus::UNPAID;
+    }
+
+    /**
+     * Filter posted purchase invoices by computed payment status using a correlated subquery.
+     */
+    private function applyPaymentStatusFilter(Builder $query, PurchaseInvoicePaymentStatus $paymentStatus): void
+    {
+        $query->where('status', PurchaseInvoiceStatus::POSTED->value);
+
+        $morphType = (new PurchaseInvoice)->getMorphClass();
+        $paidSubquery = 'ROUND(COALESCE((SELECT SUM(pa.allocated_amount) FROM payment_allocations pa INNER JOIN payments p ON p.id = pa.payment_id WHERE pa.allocatable_type = ? AND pa.allocatable_id = purchase_invoices.id AND p.status IN (?, ?)), 0), 2)';
+        $bindings = [$morphType, PaymentStatus::DRAFT->value, PaymentStatus::POSTED->value];
+
+        match ($paymentStatus) {
+            PurchaseInvoicePaymentStatus::PAID => $query->whereRaw(
+                "{$paidSubquery} >= ROUND(purchase_invoices.total, 2)",
+                $bindings
+            ),
+            PurchaseInvoicePaymentStatus::PARTIALLY_PAID => $query->whereRaw(
+                "{$paidSubquery} > 0 AND {$paidSubquery} < ROUND(purchase_invoices.total, 2)",
+                array_merge($bindings, $bindings)
+            ),
+            PurchaseInvoicePaymentStatus::UNPAID => $query->whereRaw(
+                "{$paidSubquery} <= 0 AND ROUND(purchase_invoices.total, 2) > 0",
+                $bindings
+            ),
+        };
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Expense;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Expense\CancelExpenseRequest;
 use App\Http\Requests\Expense\StoreExpenseRequest;
 use App\Http\Requests\Expense\UpdateExpenseRequest;
 use App\Models\Expense;
@@ -29,7 +30,7 @@ class ExpenseController extends Controller implements HasMiddleware
     {
         return [
             new Middleware('can:create,'.Expense::class, only: ['store']),
-            new Middleware('can:update,'.Expense::class, only: ['update']),
+            new Middleware('can:update,'.Expense::class, only: ['update', 'post', 'cancel']),
         ];
     }
 
@@ -111,6 +112,39 @@ class ExpenseController extends Controller implements HasMiddleware
             'success' => true,
             'message' => __('expenses.updated_successfully'),
             'data' => $updated,
+        ]);
+    }
+
+    /**
+     * Post a Draft expense and its linked Draft Journal Entry.
+     */
+    public function post(Request $request, Expense $expense): JsonResponse
+    {
+        $posted = $this->expenseService->postExpense($expense, $request->user());
+
+        return response()->json([
+            'success' => true,
+            'message' => __('expenses.posted_successfully'),
+            'data' => $posted,
+        ]);
+    }
+
+    /**
+     * Cancel a Draft expense and remove its linked Draft Journal Entry.
+     */
+    public function cancel(CancelExpenseRequest $request, Expense $expense): JsonResponse
+    {
+        $reason = $request->validated('reason');
+        $cancelled = $this->expenseService->cancelExpense(
+            $expense,
+            $request->user(),
+            is_string($reason) ? $reason : null
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => __('expenses.cancelled_successfully'),
+            'data' => $cancelled,
         ]);
     }
 

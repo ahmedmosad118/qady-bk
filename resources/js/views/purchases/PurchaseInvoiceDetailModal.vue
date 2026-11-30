@@ -28,6 +28,15 @@
                 <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
                 {{ statusLabel(invoice?.status) }}
               </span>
+
+              <span
+                v-if="invoice?.payment_status"
+                class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow-xs"
+                :class="invoicePaymentStatusBadgeClass(invoice.payment_status)"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
+                {{ invoicePaymentStatusLabel(invoice.payment_status) }}
+              </span>
             </div>
 
             <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
@@ -479,7 +488,7 @@
           @change-page="loadInvoicePayments"
           @retry="loadInvoicePayments(paymentsMeta.current_page)"
         >
-          <template #header>
+          <template #head>
             <tr>
               <th class="px-4 py-3 text-start">{{ $t('supplierPayments.paymentNumber') }}</th>
               <th class="px-4 py-3 text-center">{{ $t('supplierPayments.paymentDate') }}</th>
@@ -688,6 +697,7 @@ import { confirmDelete } from '../../services/alert';
 import { deletePayment, fetchPayments } from '../../services/paymentsApi';
 import { useNotificationStore } from '../../stores/notification';
 import { formatDateTime } from '../../utils/date';
+import { purchasePaymentStatusBadgeClass as invoicePaymentStatusBadgeClass } from '../../utils/purchaseFormatters';
 import {
   FileText,
   Truck,
@@ -853,6 +863,11 @@ const itemDiscountsTotal = computed(() => {
 function statusLabel(status) {
   if (!status) return '—';
   return t(`purchaseInvoices.statuses.${status}`) || status;
+}
+
+function invoicePaymentStatusLabel(paymentStatus) {
+  if (!paymentStatus) return '—';
+  return t(`purchaseInvoices.paymentStatuses.${paymentStatus}`) || paymentStatus;
 }
 
 function statusBadgeClass(status) {

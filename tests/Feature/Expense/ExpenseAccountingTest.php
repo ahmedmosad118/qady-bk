@@ -944,4 +944,146 @@ class ExpenseAccountingTest extends TestCase
             ->assertJsonValidationErrors(['status'])
             ->assertJsonPath('errors.status.0', __('expenses.errors.cannot_modify_cancelled_expense'));
     }
+
+    public function test_post_and_cancel_api_endpoints_handle_lifecycle_authorization_and_invalid_transitions(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        $createRes1 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'reference_number' => 'REF-POST-1',
+                'description' => 'API post test',
+                'amount' => '250.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId1 = (int) $createRes1->json('data.id');
+        $originalJe = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId1)
+            ->firstOrFail();
+
+        // Unauthorized user without expenses.update receives 403
+        $unauthorizedUser = User::factory()->create();
+        Sanctum::actingAs($unauthorizedUser);
+        $this->postJson("/api/expenses/{$expenseId1}/post")->assertForbidden();
+        $this->postJson("/api/expenses/{$expenseId1}/cancel")->assertForbidden();
+
+        // Authorized user posts expense via API
+        Sanctum::actingAs($this->user);
+        $postRes = $this->postJson("/api/expenses/{$expenseId1}/post")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.status', ExpenseStatus::POSTED->value)
+            ->assertJsonPath('data.journal.id', $this->expenseJournal->id)
+            ->assertJsonPath('data.items.0.account.id', $this->expenseAccount1->id)
+            ->assertJsonPath('data.items.0.category.id', $this->category1->id);
+
+        $this->assertSame($this->user->id, $postRes->json('data.posted_by.id'));
+
+        $postedJe = JournalEntry::query()->findOrFail($originalJe->id);
+        $this->assertSame($originalJe->entry_number, $postedJe->entry_number);
+        $this->assertSame(JournalEntryStatus::Posted, $postedJe->status);
+
+        // Duplicate post and cancel on posted expense are rejected
+        $this->postJson("/api/expenses/{$expenseId1}/post")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+        $this->postJson("/api/expenses/{$expenseId1}/cancel")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        // Cancel draft expense via API
+        $createRes2 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '120.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId2 = (int) $createRes2->json('data.id');
+        $draftJe2 = JournalEntry::query()
+            ->where('source_type', 'expense')
+            ->where('source_id', $expenseId2)
+            ->firstOrFail();
+
+        $cancelRes = $this->postJson("/api/expenses/{$expenseId2}/cancel", [
+            'reason' => 'Cancelled via API',
+        ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.status', ExpenseStatus::CANCELLED->value);
+
+        $this->assertStringContainsString('Cancelled via API', (string) $cancelRes->json('data.notes'));
+        $this->assertDatabaseMissing('journal_entries', ['id' => $draftJe2->id]);
+
+        // Duplicate cancel and post on cancelled expense are rejected
+        $this->postJson("/api/expenses/{$expenseId2}/cancel")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+        $this->postJson("/api/expenses/{$expenseId2}/post")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+    }
+
+    public function test_post_and_cancel_api_endpoints_roll_back_on_missing_or_posted_journal_entry(): void
+    {
+        Sanctum::actingAs($this->user);
+
+        // Missing linked JE prevents posting via API
+        $res1 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '100.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId1 = (int) $res1->json('data.id');
+        $je1 = JournalEntry::query()->where('source_type', 'expense')->where('source_id', $expenseId1)->firstOrFail();
+        $je1->lines()->delete();
+        $je1->delete();
+
+        $this->postJson("/api/expenses/{$expenseId1}/post")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['journal_entry']);
+        $this->assertSame(ExpenseStatus::DRAFT, Expense::query()->findOrFail($expenseId1)->status);
+
+        // Posted linked JE blocks cancelling draft expense via API and preserves JE
+        $res2 = $this->postJson('/api/expenses', [
+            'journal_id' => $this->expenseJournal->id,
+            'expense_date' => '2026-11-15',
+            'items' => [[
+                'account_id' => $this->expenseAccount1->id,
+                'expense_category_id' => $this->category1->id,
+                'amount' => '150.00',
+            ]],
+        ])->assertCreated();
+
+        $expenseId2 = (int) $res2->json('data.id');
+        $je2 = JournalEntry::query()->where('source_type', 'expense')->where('source_id', $expenseId2)->firstOrFail();
+        $je2->update([
+            'status' => JournalEntryStatus::Posted->value,
+            'posted_by' => $this->user->id,
+            'posted_at' => now(),
+        ]);
+
+        $this->postJson("/api/expenses/{$expenseId2}/cancel")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+        $this->assertSame(ExpenseStatus::DRAFT, Expense::query()->findOrFail($expenseId2)->status);
+        $this->assertDatabaseHas('journal_entries', [
+            'id' => $je2->id,
+            'status' => JournalEntryStatus::Posted->value,
+        ]);
+    }
 }

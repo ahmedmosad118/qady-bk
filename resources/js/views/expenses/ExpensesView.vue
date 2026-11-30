@@ -175,6 +175,7 @@
                   <ArrowUpDown class="h-3.5 w-3.5" />
                 </button>
               </th>
+              <th class="px-5 py-3.5 text-center">{{ $t('purchaseInvoices.paymentStatus') }}</th>
               <th class="px-5 py-3.5 text-end">{{ $t('common.actions') }}</th>
             </tr>
           </thead>
@@ -182,7 +183,7 @@
           <tbody class="divide-y divide-[var(--border)]">
             <!-- Loading State -->
             <tr v-if="loading && expenses.length === 0">
-              <td colspan="9" class="py-16 text-center">
+              <td colspan="10" class="py-16 text-center">
                 <div class="inline-flex items-center gap-2 text-sm text-[var(--muted)]">
                   <span class="h-4 w-4 animate-spin rounded-full border-2 border-[var(--crimson)] border-t-transparent"></span>
                   <span>{{ $t('common.loading') }}</span>
@@ -192,7 +193,7 @@
 
             <!-- Empty State -->
             <tr v-else-if="expenses.length === 0">
-              <td colspan="9" class="py-16 text-center">
+              <td colspan="10" class="py-16 text-center">
                 <div class="mx-auto flex max-w-sm flex-col items-center">
                   <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--crimson-soft)] text-[var(--crimson)]">
                     <ReceiptText class="h-7 w-7" />
@@ -270,6 +271,25 @@
                 {{ formatAmount(expense.total) }}
                 <span class="text-xs font-normal text-[var(--muted)]">{{ $t('common.currency') }}</span>
               </td>
+              <td class="px-5 py-4 text-center">
+                <div v-if="expense.payment_status" class="inline-flex flex-col items-center gap-1">
+                  <span
+                    class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap"
+                    :class="paymentStatusBadgeClass(expense.payment_status)"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
+                    {{ $t(`purchaseInvoices.paymentStatuses.${expense.payment_status}`) }}
+                  </span>
+                  <span
+                    v-if="expense.payment_status === 'partially_paid'"
+                    class="font-mono text-[11px] font-semibold text-[var(--muted)] whitespace-nowrap tabular-nums"
+                  >
+                    {{ $t('purchaseInvoices.remainingShort', { amount: formatAmount(expense.outstanding_amount) }) }}
+                    {{ $t('common.currency') }}
+                  </span>
+                </div>
+                <span v-else class="text-[var(--muted)]">—</span>
+              </td>
               <td class="px-5 py-4 text-end whitespace-nowrap">
                 <div class="flex items-center justify-end gap-1">
                   <button
@@ -281,6 +301,25 @@
                     <Eye class="h-4 w-4" />
                   </button>
                   <button
+                    v-if="expense.status === 'posted' && Number(expense.outstanding_amount ?? expense.total ?? 0) > 0"
+                    type="button"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--crimson)] hover:bg-[var(--crimson-soft)] cursor-pointer"
+                    :title="$t('expenses.payAction')"
+                    @click="openPayModal(expense)"
+                  >
+                    <Banknote class="h-4 w-4" />
+                  </button>
+                  <button
+                    v-if="expense.status === 'draft'"
+                    type="button"
+                    :disabled="actionLoading"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30 disabled:opacity-50 cursor-pointer"
+                    :title="$t('expenses.postAction')"
+                    @click="postExpenseAction(expense)"
+                  >
+                    <CheckCircle2 class="h-4 w-4" />
+                  </button>
+                  <button
                     v-if="expense.status === 'draft'"
                     type="button"
                     class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)] cursor-pointer"
@@ -288,6 +327,16 @@
                     @click="openEditModal(expense)"
                   >
                     <Pencil class="h-4 w-4" />
+                  </button>
+                  <button
+                    v-if="expense.status === 'draft'"
+                    type="button"
+                    :disabled="actionLoading"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30 disabled:opacity-50 cursor-pointer"
+                    :title="$t('expenses.cancelAction')"
+                    @click="cancelExpenseAction(expense)"
+                  >
+                    <XCircle class="h-4 w-4" />
                   </button>
                   <button
                     v-if="expense.status === 'draft'"
@@ -332,10 +381,22 @@
     <ExpenseDetailModal
       :show="showDetailModal"
       :expense="detailExpense"
+      :action-loading="actionLoading"
       @close="closeDetailModal"
       @edit="editFromDetail"
+      @post="postExpenseAction"
+      @cancel="cancelExpenseAction"
+      @pay="openPayModal"
       @delete="deleteFromDetail"
       @preview-attachment="openAttachmentPreview"
+    />
+
+    <!-- Pay Expense Modal -->
+    <PayExpenseModal
+      :open="payModalOpen"
+      :expense="payingExpense"
+      @close="closePayModal"
+      @saved="onPaymentSaved"
     />
 
     <!-- Authenticated Private Attachment Preview Modal -->
@@ -393,6 +454,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   ArrowUpDown,
+  Banknote,
+  CheckCircle2,
   Download,
   Eye,
   Loader2,
@@ -402,6 +465,7 @@ import {
   Tags,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-vue-next';
 import AppCheckbox from '../../components/ui/AppCheckbox.vue';
 import BulkActionsBar from '../../components/ui/BulkActionsBar.vue';
@@ -414,8 +478,9 @@ import { deleteRecordsSequentially, useBulkSelection } from '../../composables/u
 import { createExpenseCategoryFetcher, createContactFetcher } from '../../utils/selectFetchers';
 import ExpenseFormModal from './ExpenseFormModal.vue';
 import ExpenseDetailModal from './ExpenseDetailModal.vue';
+import PayExpenseModal from './PayExpenseModal.vue';
 import api from '../../services/api';
-import { confirmDelete, showError, showSuccess } from '../../services/alert';
+import { confirmAction, confirmDelete, getSwalInstance, showError, showSuccess } from '../../services/alert';
 import { formatDateOnly } from '../../utils/date';
 
 const { t } = useI18n();
@@ -455,6 +520,9 @@ const showFormModal = ref(false);
 const editingExpense = ref(null);
 const showDetailModal = ref(false);
 const detailExpense = ref(null);
+const actionLoading = ref(false);
+const payModalOpen = ref(false);
+const payingExpense = ref(null);
 
 const previewState = reactive({
   show: false,
@@ -488,6 +556,16 @@ const contactOptions = computed(() =>
 function formatAmount(value) {
   const num = Number(value ?? 0);
   return Number.isFinite(num) ? num.toFixed(2) : '0.00';
+}
+
+function paymentStatusBadgeClass(status) {
+  if (status === 'paid') {
+    return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400';
+  }
+  if (status === 'partially_paid') {
+    return 'bg-amber-500/15 text-amber-700 dark:text-amber-400';
+  }
+  return 'bg-slate-500/15 text-slate-700 dark:text-slate-300';
 }
 
 function formatExpenseCategories(expense) {
@@ -596,6 +674,31 @@ function closeDetailModal() {
   detailExpense.value = null;
 }
 
+function openPayModal(expense) {
+  if (!expense || expense.status !== 'posted') return;
+  payingExpense.value = expense;
+  payModalOpen.value = true;
+}
+
+function closePayModal() {
+  payModalOpen.value = false;
+  payingExpense.value = null;
+}
+
+async function onPaymentSaved() {
+  if (showDetailModal.value && detailExpense.value?.id) {
+    try {
+      const res = await api.get(`/expenses/${detailExpense.value.id}`);
+      if (res.data?.data) {
+        detailExpense.value = res.data.data;
+      }
+    } catch {
+      // Non-blocking: list refresh still runs
+    }
+  }
+  await fetchExpenses(meta.current_page);
+}
+
 async function onExpenseSaved(savedExpense) {
   const wasEdit = Boolean(editingExpense.value);
   closeFormModal();
@@ -610,6 +713,72 @@ function editFromDetail(expense) {
   openEditModal(expense);
 }
 
+async function postExpenseAction(expense) {
+  if (actionLoading.value || expense.status !== 'draft') return;
+
+  const confirmed = await confirmAction({
+    title: t('expenses.postTitle'),
+    text: t('expenses.postConfirm', { number: expense.expense_number }),
+    icon: 'question',
+    confirmButtonText: t('expenses.confirmPostBtn'),
+    cancelButtonText: t('common.cancel'),
+  });
+  if (!confirmed) return;
+
+  actionLoading.value = true;
+  try {
+    const res = await api.post(`/expenses/${expense.id}/post`);
+    const updated = res.data?.data;
+    if (showDetailModal.value && detailExpense.value?.id === expense.id && updated) {
+      detailExpense.value = updated;
+    }
+    showSuccess({ text: res.data?.message || t('expenses.posted') });
+    await fetchExpenses(meta.current_page);
+  } catch (err) {
+    showError({ text: err?.response?.data?.message || t('common.error') });
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+async function cancelExpenseAction(expense) {
+  if (actionLoading.value || expense.status !== 'draft') return;
+
+  const swal = getSwalInstance();
+  const resPrompt = await swal.fire({
+    title: t('expenses.cancelTitle'),
+    text: t('expenses.cancelConfirm', { number: expense.expense_number }),
+    input: 'text',
+    inputPlaceholder: t('expenses.cancelReasonPlaceholder'),
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: t('expenses.confirmCancelBtn'),
+    cancelButtonText: t('common.cancel'),
+    customClass: {
+      confirmButton: 'sarh-swal-btn sarh-swal-delete',
+      cancelButton: 'sarh-swal-btn sarh-swal-cancel',
+    },
+  });
+  if (!resPrompt.isConfirmed) return;
+
+  actionLoading.value = true;
+  try {
+    const res = await api.post(`/expenses/${expense.id}/cancel`, {
+      reason: resPrompt.value || null,
+    });
+    const updated = res.data?.data;
+    if (showDetailModal.value && detailExpense.value?.id === expense.id && updated) {
+      detailExpense.value = updated;
+    }
+    showSuccess({ text: res.data?.message || t('expenses.cancelled') });
+    await fetchExpenses(meta.current_page);
+  } catch (err) {
+    showError({ text: err?.response?.data?.message || t('common.error') });
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
 async function deleteFromDetail(expense) {
   const deleted = await handleDelete(expense);
   if (deleted) {
@@ -618,6 +787,7 @@ async function deleteFromDetail(expense) {
 }
 
 async function handleDelete(expense) {
+  if (actionLoading.value) return false;
   if (expense.status !== 'draft') {
     showError({ text: t('expenses.cannotDeletePosted') });
     return false;
@@ -628,6 +798,7 @@ async function handleDelete(expense) {
   });
   if (!confirmed) return false;
 
+  actionLoading.value = true;
   try {
     await api.delete(`/expenses/${expense.id}`);
     removeId(expense.id);
@@ -637,6 +808,8 @@ async function handleDelete(expense) {
   } catch (err) {
     showError({ text: err?.response?.data?.message || t('common.error') });
     return false;
+  } finally {
+    actionLoading.value = false;
   }
 }
 
