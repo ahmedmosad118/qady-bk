@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ContactAddressController;
 use App\Http\Controllers\Api\ContactController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExcelController;
 use App\Http\Controllers\Api\Expense\ExpenseAttachmentController;
 use App\Http\Controllers\Api\Expense\ExpenseCategoryController;
@@ -52,6 +53,9 @@ Route::post('/auth/login', [AuthController::class, 'login'])->middleware('thrott
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+    // Executive Dashboard
+    Route::get('/dashboard', [DashboardController::class, 'index']);
 
     // Users Management
     Route::get('/users', [UserController::class, 'index']);

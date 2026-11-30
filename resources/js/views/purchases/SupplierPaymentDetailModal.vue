@@ -1,7 +1,8 @@
 <template>
-  <AppModal
+  <AppDrawer
     :open="open"
     width-class="max-w-2xl sm:max-w-3xl lg:max-w-4xl"
+    side="end"
     @close="emit('close')"
   >
     <template #header>
@@ -193,13 +194,13 @@
             <tbody class="divide-y divide-[var(--border)]">
               <tr v-for="alloc in detail.allocations" :key="alloc.id">
                 <td class="px-4 py-2.5 font-mono font-bold text-[var(--text)]">
-                  {{ alloc.purchase_invoice?.invoice_number || `#${alloc.allocatable_id}` }}
+                  {{ alloc.purchase_invoice?.invoice_number || alloc.allocatable?.invoice_number || alloc.allocatable?.expense_number || `#${alloc.allocatable_id}` }}
                 </td>
                 <td class="px-4 py-2.5 text-center font-mono text-[var(--muted)]">
-                  {{ formatDateOnly(alloc.purchase_invoice?.invoice_date) }}
+                  {{ formatDateOnly(alloc.purchase_invoice?.invoice_date || alloc.allocatable?.invoice_date || alloc.allocatable?.expense_date) }}
                 </td>
                 <td class="px-4 py-2.5 text-center font-mono text-[var(--text)]">
-                  {{ formatMoney(alloc.purchase_invoice?.total) }} {{ $t('common.currency') }}
+                  {{ formatMoney(alloc.purchase_invoice?.total ?? alloc.allocatable?.total) }} {{ $t('common.currency') }}
                 </td>
                 <td class="px-4 py-2.5 text-end font-mono font-black text-[var(--text)]">
                   {{ formatMoney(alloc.allocated_amount) }} {{ $t('common.currency') }}
@@ -274,14 +275,14 @@
         </div>
       </div>
     </div>
-  </AppModal>
+  </AppDrawer>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Banknote, CheckCircle2, Info, Pencil, Trash2, X, XCircle } from 'lucide-vue-next';
-import AppModal from '../../components/ui/AppModal.vue';
+import AppDrawer from '../../components/ui/AppDrawer.vue';
 import { fetchPayment } from '../../services/paymentsApi';
 import { formatDateOnly, formatDateTime } from '../../utils/date';
 

@@ -1,271 +1,266 @@
 <template>
   <div class="space-y-6">
-    <!-- Greeting + quick actions -->
-    <div class="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+    <!-- Header & Quick Actions -->
+    <div class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
       <div>
         <h1 class="text-2xl font-extrabold leading-tight text-[var(--text)] sm:text-[28px]">
           {{ greeting }}
         </h1>
-        <p class="mt-1.5 text-sm leading-6 text-[var(--muted)]">
-          {{ formattedDate }} — {{ $t('dashboard.summary') }}
+        <p class="mt-1 text-sm text-[var(--muted)]">
+          {{ formattedToday }} — {{ $t('dashboard.summary') }}
         </p>
       </div>
 
-      <div class="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center">
+      <div class="flex flex-wrap items-center gap-2">
         <router-link
-          to="/invoices"
-          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--crimson)] px-2 text-sm font-bold text-white shadow-sm shadow-[var(--crimson)]/20 transition-colors hover:bg-[var(--crimson-hover)] sm:gap-2 sm:px-4"
+          to="/pos"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--crimson)] px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[var(--crimson-hover)]"
         >
-          <Plus class="h-4 w-4" aria-hidden="true" />
-          {{ $t('dashboard.newInvoice') }}
+          <ShoppingCart class="h-4 w-4" aria-hidden="true" />
+          {{ $t('dashboard.openPos') }}
         </router-link>
         <router-link
-          to="/publications"
-          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--crimson)]/35 sm:gap-2 sm:px-4"
+          to="/purchase-invoices"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--crimson)]/35"
         >
-          <BookPlus class="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
-          {{ $t('dashboard.addPublication') }}
-        </router-link>
-        <router-link
-          to="/publications"
-          class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--crimson)]/35 sm:gap-2 sm:px-4"
-        >
-          <ScanLine class="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
-          {{ $t('dashboard.scanIsbn') }}
+          <FilePlus2 class="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
+          {{ $t('dashboard.newPurchaseInvoice') }}
         </router-link>
       </div>
     </div>
 
-    <!-- KPI cards -->
-    <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-      <StatTrendCard
-        v-for="stat in stats"
-        :key="stat.key"
-        :label="stat.label"
-        :value="stat.value"
-        :unit="stat.unit"
-        :delta="stat.delta"
-        :hint="stat.hint"
-        :tone="stat.tone"
-        :icon="stat.icon"
-        :points="stat.points"
-      />
+    <!-- Global Date Range Controls -->
+    <DashboardDateControls
+      :preset="dashboardStore.preset"
+      :date-from="dashboardStore.dateFrom"
+      :date-to="dashboardStore.dateTo"
+      :period="data?.period"
+      :loading="dashboardStore.loading"
+      @update:preset="handlePresetChange"
+      @apply-custom="handleCustomApply"
+      @refresh="dashboardStore.loadDashboard()"
+    />
+
+    <!-- Error State -->
+    <div
+      v-if="dashboardStore.error && !data"
+      class="flex flex-col items-center justify-center rounded-2xl border border-[var(--crimson)]/30 bg-[var(--crimson-soft)]/40 p-8 text-center"
+    >
+      <AlertCircle class="h-8 w-8 text-[var(--crimson)]" aria-hidden="true" />
+      <p class="mt-2 text-sm font-bold text-[var(--text)]">{{ dashboardStore.error }}</p>
+      <button
+        type="button"
+        class="mt-4 inline-flex h-9 items-center rounded-xl bg-[var(--crimson)] px-4 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
+        @click="dashboardStore.loadDashboard()"
+      >
+        {{ $t('common.retry') }}
+      </button>
     </div>
 
-    <!-- Detail panels -->
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <!-- Low stock -->
-      <section class="flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-        <header class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="text-base font-bold text-[var(--text)]">{{ $t('dashboard.lowStockTitle') }}</h2>
-            <p class="mt-1 text-sm text-[var(--muted)]">{{ $t('dashboard.lowStockSubtitle') }}</p>
-          </div>
-          <router-link
-            to="/inventory"
-            class="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[var(--crimson)] hover:underline"
-          >
-            {{ $t('dashboard.viewAll') }}
-            <ArrowLeft class="h-4 w-4" :class="{ 'rotate-180': locale !== 'ar' }" aria-hidden="true" />
-          </router-link>
-        </header>
-
-        <ul class="mt-4 divide-y divide-[var(--border)]">
-          <li
-            v-for="book in lowStockBooks"
-            :key="book.title"
-            class="flex items-center justify-between gap-4 py-3.5 first:pt-1 last:pb-0"
-          >
-            <div class="min-w-0">
-              <p class="truncate text-sm font-bold text-[var(--text)]">{{ book.title }}</p>
-              <p class="mt-0.5 truncate text-sm text-[var(--muted)]">{{ book.author }}</p>
-            </div>
-
-            <div class="w-28 shrink-0">
-              <div class="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg)]">
-                <div
-                  class="h-full rounded-full bg-[var(--crimson)]"
-                  :style="{ width: Math.max(8, Math.round((book.stock / book.total) * 100)) + '%' }"
-                ></div>
-              </div>
-              <p
-                class="mt-1.5 text-sm"
-                :class="book.stock <= 1 ? 'font-semibold text-[var(--crimson)]' : 'text-[var(--muted)]'"
-              >
-                {{ stockLabel(book) }}
-              </p>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <!-- Latest invoices -->
-      <section class="flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-        <header class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="text-base font-bold text-[var(--text)]">{{ $t('dashboard.latestInvoices') }}</h2>
-            <p class="mt-1 text-sm text-[var(--muted)]">{{ $t('dashboard.latestInvoicesSubtitle') }}</p>
-          </div>
-          <router-link
-            to="/invoices"
-            class="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[var(--crimson)] hover:underline"
-          >
-            {{ $t('dashboard.viewAll') }}
-            <ArrowLeft class="h-4 w-4" :class="{ 'rotate-180': locale !== 'ar' }" aria-hidden="true" />
-          </router-link>
-        </header>
-
-        <ul class="mt-4 divide-y divide-[var(--border)]">
-          <li
-            v-for="invoice in invoices"
-            :key="invoice.number"
-            class="flex items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-0"
-          >
-            <div class="min-w-0">
-              <p class="text-sm font-bold text-[var(--text)]">{{ invoice.number }}</p>
-              <p class="mt-0.5 truncate text-sm text-[var(--muted)]">{{ invoice.customer }}</p>
-            </div>
-
-            <div class="flex shrink-0 items-center gap-3">
-              <p class="text-sm font-bold tabular-nums text-[var(--text)]">
-                {{ invoice.amount }}
-                <span class="text-sm font-semibold text-[var(--muted)]">{{ $t('common.currency') }}</span>
-              </p>
-              <span
-                class="inline-flex items-center rounded-full border px-2.5 py-1 text-sm font-semibold leading-5"
-                :class="invoiceTone[invoice.status]"
-              >
-                {{ $t(`dashboard.${invoice.status}`) }}
-              </span>
-            </div>
-          </li>
-        </ul>
-      </section>
+    <!-- Initial Loading Skeleton -->
+    <div v-else-if="dashboardStore.loading && !data" class="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <div
+        v-for="n in 8"
+        :key="n"
+        class="h-32 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)]"
+      ></div>
     </div>
+
+    <!-- Dashboard Content -->
+    <template v-else-if="data">
+      <!-- Executive KPI Cards -->
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <KpiCard
+          v-for="card in kpiCards"
+          :key="card.key"
+          :label="card.label"
+          :value="card.value"
+          :unit="card.unit"
+          :badge="card.badge"
+          :subtitle="card.subtitle"
+          :tooltip="card.tooltip"
+          :tone="card.tone"
+          :icon="card.icon"
+        />
+      </div>
+
+      <!-- Net Profit Availability Notice -->
+      <div
+        v-if="!data.financial?.net_profit?.available"
+        class="flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-xs text-[var(--muted)]"
+      >
+        <Info class="h-4 w-4 shrink-0 text-[var(--gold-strong)]" aria-hidden="true" />
+        <span>{{ $t('dashboard.kpis.netProfitUnavailable') }}</span>
+      </div>
+
+      <!-- Sales Trend & Product Performance -->
+      <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div class="xl:col-span-7">
+          <SalesTrendChart :points="data.sales?.trend || []" />
+        </div>
+        <div class="xl:col-span-5">
+          <TopProductsPanel
+            :top-selling="data.sales?.top_selling_products || []"
+            :highest-revenue="data.sales?.highest_revenue_products || []"
+            :top-categories="data.sales?.top_categories || []"
+          />
+        </div>
+      </div>
+
+      <!-- Inventory Intelligence & Financial Overview -->
+      <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <InventoryOverviewPanel :inventory="data.inventory" />
+        <FinancialOverviewPanel :financial="data.financial" />
+      </div>
+
+      <!-- Action Center & Smart Business Insights -->
+      <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <ActionCenterPanel :alerts="data.alerts || []" />
+        <BusinessInsightsPanel :insights="data.insights || []" />
+      </div>
+    </template>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  ArrowLeft,
-  BookOpen,
-  BookPlus,
-  FileWarning,
-  Plus,
+  AlertCircle,
+  Banknote,
+  FilePlus2,
+  Info,
+  PackageCheck,
   Receipt,
-  ScanLine,
-  TriangleAlert,
+  ShoppingBag,
+  ShoppingCart,
+  TrendingUp,
+  Wallet,
 } from 'lucide-vue-next';
 import { useAuthStore } from '../stores/auth';
-import StatTrendCard from '../components/dashboard/StatTrendCard.vue';
+import { useDashboardStore } from '../stores/dashboard';
+import { formatMoney } from '../utils/format';
+import { formatDateOnly } from '../utils/date';
+import DashboardDateControls from '../components/dashboard/DashboardDateControls.vue';
+import KpiCard from '../components/dashboard/KpiCard.vue';
+import SalesTrendChart from '../components/dashboard/SalesTrendChart.vue';
+import TopProductsPanel from '../components/dashboard/TopProductsPanel.vue';
+import InventoryOverviewPanel from '../components/dashboard/InventoryOverviewPanel.vue';
+import FinancialOverviewPanel from '../components/dashboard/FinancialOverviewPanel.vue';
+import ActionCenterPanel from '../components/dashboard/ActionCenterPanel.vue';
+import BusinessInsightsPanel from '../components/dashboard/BusinessInsightsPanel.vue';
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const authStore = useAuthStore();
+const dashboardStore = useDashboardStore();
+
+const data = computed(() => dashboardStore.data);
 
 const greeting = computed(() => {
   const key = new Date().getHours() < 12 ? 'dashboard.greetingMorning' : 'dashboard.greetingEvening';
   return t(key, { name: authStore.user?.name || t('header.user') });
 });
 
-const formattedDate = computed(() =>
-  new Intl.DateTimeFormat(locale.value === 'ar' ? 'ar-EG' : 'en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date())
-);
+const formattedToday = computed(() => formatDateOnly(new Date()));
 
-const stats = computed(() => [
-  {
-    key: 'sales',
-    label: t('dashboard.salesToday'),
-    value: '4,820',
-    unit: t('common.currency'),
-    delta: '+12%',
-    hint: t('dashboard.vsYesterday'),
-    tone: 'success',
-    icon: Receipt,
-    points: [5, 8, 6, 10, 9, 13, 12, 15],
-  },
-  {
-    key: 'unpaid',
-    label: t('dashboard.unpaidInvoices'),
-    value: '7',
-    unit: '',
-    delta: t('dashboard.overdueCount', { count: 3 }),
-    hint: t('dashboard.needsFollowUp'),
-    tone: 'warning',
-    icon: FileWarning,
-    points: [4, 6, 5, 7, 6, 9, 7, 8],
-  },
-  {
-    key: 'stock',
-    label: t('dashboard.stockTitles'),
-    value: '1,284',
-    unit: t('dashboard.titleUnit'),
-    delta: '+4%',
-    hint: t('dashboard.thisWeek'),
-    tone: 'success',
-    icon: BookOpen,
-    points: [8, 8.4, 8.1, 8.8, 8.6, 9.1, 8.9, 9.4],
-  },
-  {
-    key: 'low',
-    label: t('dashboard.lowStockBooks'),
-    value: '9',
-    unit: t('dashboard.titleUnit'),
-    delta: t('dashboard.needsOrder'),
-    hint: t('dashboard.thisWeek'),
-    tone: 'danger',
-    icon: TriangleAlert,
-    points: [10, 9, 9.4, 8.6, 8.8, 8, 8.3, 7.6],
-  },
-]);
-
-const lowStockBooks = computed(() => [
-  {
-    title: t('dashboard.sampleLowStock.book1Title'),
-    author: t('dashboard.sampleLowStock.book1Author'),
-    stock: 1,
-    total: 6,
-  },
-  {
-    title: t('dashboard.sampleLowStock.book2Title'),
-    author: t('dashboard.sampleLowStock.book2Author'),
-    stock: 2,
-    total: 9,
-  },
-  {
-    title: t('dashboard.sampleLowStock.book3Title'),
-    author: t('dashboard.sampleLowStock.book3Author'),
-    stock: 3,
-    total: 12,
-  },
-  {
-    title: t('dashboard.sampleLowStock.book4Title'),
-    author: t('dashboard.sampleLowStock.book4Author'),
-    stock: 4,
-    total: 15,
-  },
-]);
-
-const invoices = computed(() => [
-  { number: '#1048', customer: t('dashboard.sampleCustomers.c1'), amount: '2,150', status: 'paid' },
-  { number: '#1047', customer: t('dashboard.sampleCustomers.c2'), amount: '640', status: 'partial' },
-  { number: '#1046', customer: t('dashboard.sampleCustomers.c3'), amount: '1,320', status: 'paid' },
-  { number: '#1045', customer: t('dashboard.sampleCustomers.c4'), amount: '3,900', status: 'overdue' },
-]);
-
-const invoiceTone = {
-  paid: 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success)]',
-  partial: 'border-[var(--gold)]/25 bg-[var(--gold-soft)] text-[var(--gold-strong)]',
-  overdue: 'border-[var(--crimson)]/25 bg-[var(--crimson-soft)] text-[var(--crimson)]',
-  unpaid: 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]',
+const formatGrowth = (pct) => {
+  if (pct === null || pct === undefined) return t('dashboard.kpis.noPrevBaseline');
+  const num = Number(pct);
+  const sign = num > 0 ? '+' : '';
+  return `${sign}${num.toFixed(1)}%`;
 };
 
-const stockLabel = (book) =>
-  book.stock <= 1 ? t('dashboard.lastCopy') : t('dashboard.copiesAvailable', { count: book.stock });
+const kpiCards = computed(() => {
+  if (!data.value) return [];
+  const sales = data.value.sales?.kpis || {};
+  const financial = data.value.financial || {};
+  const purchases = financial.purchases || {};
+  const expenses = financial.expenses || {};
+  const payables = financial.supplier_payables || {};
+  const currency = t('common.currency');
+
+  const growthNum = sales.sales_growth_pct !== null ? Number(sales.sales_growth_pct) : null;
+  const salesTone = growthNum === null ? 'neutral' : growthNum >= 0 ? 'success' : 'danger';
+
+  return [
+    {
+      key: 'netSales',
+      label: t('dashboard.kpis.netSales'),
+      value: formatMoney(sales.net_sales),
+      unit: currency,
+      badge: formatGrowth(sales.sales_growth_pct),
+      subtitle: `${t('dashboard.kpis.invoicesCount', { count: sales.sales_count ?? 0 })} · ${t('dashboard.kpis.returnsCount', { count: sales.returns_count ?? 0 })}`,
+      tooltip: t('dashboard.kpis.netSalesTooltip'),
+      tone: salesTone,
+      icon: Receipt,
+    },
+    {
+      key: 'avgInvoice',
+      label: t('dashboard.kpis.avgInvoice'),
+      value: formatMoney(sales.average_invoice_value),
+      unit: currency,
+      badge: t('dashboard.kpis.invoicesCount', { count: sales.sales_count ?? 0 }),
+      subtitle: t('dashboard.kpis.vsPrevPeriod'),
+      tooltip: t('dashboard.kpis.avgInvoiceTooltip'),
+      tone: 'neutral',
+      icon: ShoppingBag,
+    },
+    {
+      key: 'estGrossProfit',
+      label: t('dashboard.kpis.estGrossProfit'),
+      value: formatMoney(sales.estimated_gross_profit),
+      unit: currency,
+      badge: sales.gross_margin_pct !== null ? t('dashboard.kpis.marginPct', { pct: sales.gross_margin_pct }) : t('dashboard.kpis.estimatedBadge'),
+      subtitle: t('dashboard.kpis.estimatedBadge'),
+      tooltip: t('dashboard.kpis.estGrossProfitTooltip'),
+      tone: Number(sales.estimated_gross_profit) >= 0 ? 'success' : 'danger',
+      icon: TrendingUp,
+    },
+    {
+      key: 'postedPurchases',
+      label: t('dashboard.kpis.postedPurchases'),
+      value: formatMoney(purchases.posted_total),
+      unit: currency,
+      badge: t('dashboard.kpis.invoicesCount', { count: purchases.posted_count ?? 0 }),
+      subtitle: '',
+      tooltip: t('dashboard.kpis.postedPurchasesTooltip'),
+      tone: 'neutral',
+      icon: PackageCheck,
+    },
+    {
+      key: 'postedExpenses',
+      label: t('dashboard.kpis.postedExpenses'),
+      value: formatMoney(expenses.posted_total),
+      unit: currency,
+      badge: String(expenses.posted_count ?? 0),
+      subtitle: '',
+      tooltip: t('dashboard.kpis.postedExpensesTooltip'),
+      tone: 'warning',
+      icon: Wallet,
+    },
+    {
+      key: 'supplierPayables',
+      label: t('dashboard.kpis.supplierPayables'),
+      value: formatMoney(payables.outstanding_total),
+      unit: currency,
+      badge: t('dashboard.kpis.unpaidInvoices', { count: payables.unpaid_count ?? 0 }),
+      subtitle: '',
+      tooltip: t('dashboard.kpis.supplierPayablesTooltip'),
+      tone: Number(payables.overdue_count ?? 0) > 0 ? 'danger' : 'warning',
+      icon: Banknote,
+    },
+  ];
+});
+
+const handlePresetChange = (preset) => {
+  dashboardStore.loadDashboard({ preset });
+};
+
+const handleCustomApply = ({ dateFrom, dateTo }) => {
+  dashboardStore.loadDashboard({ preset: 'custom', dateFrom, dateTo });
+};
+
+onMounted(() => {
+  dashboardStore.loadDashboard();
+});
 </script>
