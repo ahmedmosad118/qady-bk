@@ -30,7 +30,7 @@ class PermissionSeederTest extends TestCase
         $modules = collect($config['modules']);
 
         $this->assertCount(8, $categories);
-        $this->assertCount(20, $modules);
+        $this->assertCount(21, $modules);
 
         $seenNames = [];
 
@@ -58,7 +58,7 @@ class PermissionSeederTest extends TestCase
             }
         }
 
-        $this->assertCount(85, $seenNames);
+        $this->assertCount(84, $seenNames);
     }
 
     public function test_permissions_table_seeder_seeds_all_permissions_idempotently(): void

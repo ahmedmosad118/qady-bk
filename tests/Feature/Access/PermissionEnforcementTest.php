@@ -402,5 +402,34 @@ class PermissionEnforcementTest extends TestCase
         $this->getJson('/api/pos/sales')->assertForbidden();
         $this->getJson('/api/pos/returns')->assertForbidden();
         $this->getJson('/api/pos/shifts')->assertForbidden();
+
+        // 9. Invoice inspection vs returnable-items vs return creation permission separation
+        $this->actingAsUserWithPermissions(['pos_sales.view']);
+        $this->getJson('/api/pos/sales')->assertOk();
+        $this->getJson("/api/pos/sales/{$saleId}")->assertOk();
+        $this->getJson("/api/pos/sales/{$saleId}/returnable-items")->assertForbidden();
+        $this->postJson('/api/pos/returns', [
+            'shift_id' => $shiftId,
+            'pos_sale_id' => $saleId,
+            'items' => [['pos_sale_item_id' => $saleItemId, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        $this->actingAsUserWithPermissions(['pos_returns.view']);
+        $this->getJson('/api/pos/returns')->assertOk();
+        $this->getJson("/api/pos/sales/{$saleId}/returnable-items")->assertOk();
+        $this->postJson('/api/pos/returns', [
+            'shift_id' => $shiftId,
+            'pos_sale_id' => $saleId,
+            'items' => [['pos_sale_item_id' => $saleItemId, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        $this->actingAsUserWithPermissions(['pos_returns.create']);
+        $this->getJson("/api/pos/sales/{$saleId}/returnable-items")->assertOk();
+        $returnShift = app(PosShiftService::class)->openShift(auth()->user(), 50.00);
+        $this->postJson('/api/pos/returns', [
+            'shift_id' => $returnShift->id,
+            'pos_sale_id' => $saleId,
+            'items' => [['pos_sale_item_id' => $saleItemId, 'quantity' => 1]],
+        ])->assertCreated();
     }
 }

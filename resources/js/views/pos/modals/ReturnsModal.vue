@@ -4,8 +4,8 @@
       <!-- Header -->
       <div class="flex items-center justify-between pb-3 mb-4 border-b border-[var(--border)]">
         <div>
-          <h3 class="text-xl font-black">{{ $t('pos.modals.returns.title') }}</h3>
-          <p class="text-xs text-[var(--muted)]">{{ $t('pos.modals.returns.subtitle') }}</p>
+          <h3 class="text-xl font-black">{{ canCreateReturn ? $t('pos.modals.returns.title') : $t('pos.modals.returns.searchOnlyTitle') }}</h3>
+          <p class="text-xs text-[var(--muted)]">{{ canCreateReturn ? $t('pos.modals.returns.subtitle') : $t('pos.modals.returns.searchOnlySubtitle') }}</p>
         </div>
         <button
           type="button"
@@ -86,8 +86,8 @@
         <!-- Returnable Items Table -->
         <div>
           <h4 class="text-sm font-black mb-2 flex items-center justify-between">
-            <span>{{ $t('pos.modals.returns.returnableItemsTitle') }}</span>
-            <span class="text-xs font-normal text-[var(--muted)]">{{ $t('pos.modals.returns.samePaymentMethodHint') }}</span>
+            <span>{{ canCreateReturn ? $t('pos.modals.returns.returnableItemsTitle') : $t('pos.modals.returns.invoiceItemsTitle') }}</span>
+            <span v-if="canCreateReturn" class="text-xs font-normal text-[var(--muted)]">{{ $t('pos.modals.returns.samePaymentMethodHint') }}</span>
           </h4>
 
           <div class="border border-[var(--border)] rounded-2xl overflow-hidden">
@@ -193,7 +193,7 @@
         <template v-else-if="searchResults.length > 0">
           <div class="flex items-center justify-between text-xs text-[var(--muted)]">
             <span class="font-bold">{{ $t('pos.modals.returns.resultsCount', { count: searchMeta.total }) }}</span>
-            <span>{{ $t('pos.modals.returns.selectInvoiceHint') }}</span>
+            <span>{{ canCreateReturn ? $t('pos.modals.returns.selectInvoiceHint') : $t('pos.modals.returns.selectInvoiceViewHint') }}</span>
           </div>
 
           <div
@@ -293,6 +293,9 @@ const posStore = usePosStore();
 const notify = useNotificationStore();
 
 const canCreateReturn = computed(() => authStore.hasPermission('pos_returns.create'));
+const canInspectReturnableItems = computed(() =>
+  authStore.hasPermission(['pos_returns.create', 'pos_returns.view', 'pos.sell'])
+);
 
 const searchInputRef = ref(null);
 const invoiceSearchQuery = ref('');
@@ -403,18 +406,32 @@ async function selectInvoice(sale) {
   returnNotes.value = '';
 
   try {
-    const [fullSale, returnData] = await Promise.all([
-      posStore.getSaleDetails(sale.id),
-      posStore.getReturnableItems(sale.id),
-    ]);
-
+    const fullSale = await posStore.getSaleDetails(sale.id);
     activeInvoice.value = fullSale || sale;
-    if (returnData?.items) {
-      returnableItems.value = returnData.items;
-      for (const item of returnData.items) {
-        returnQuantities.value[item.pos_sale_item_id] = 0;
+
+    if (canInspectReturnableItems.value) {
+      const returnData = await posStore.getReturnableItems(sale.id);
+      if (returnData?.items) {
+        returnableItems.value = returnData.items;
+        for (const item of returnData.items) {
+          returnQuantities.value[item.pos_sale_item_id] = 0;
+        }
       }
+    } else if (Array.isArray(activeInvoice.value?.items)) {
+      returnableItems.value = activeInvoice.value.items.map((item) => ({
+        pos_sale_item_id: item.id,
+        product_name: item.product?.name || item.product_snapshot?.name || '',
+        barcode: item.product?.barcode || item.product_snapshot?.barcode || null,
+        sold_quantity: item.quantity,
+        already_returned_quantity: '—',
+        remaining_returnable_quantity: '—',
+        net_paid_unit_price: item.unit_price,
+        can_return: false,
+      }));
     }
+  } catch (err) {
+    activeInvoice.value = null;
+    notify.error(err?.response?.data?.message || err?.message || t('common.error'));
   } finally {
     loadingInvoice.value = false;
   }
@@ -448,6 +465,7 @@ const totalRefundAmount = computed(() => {
 });
 
 async function confirmReturn() {
+  if (!canCreateReturn.value) return;
   if (totalRefundAmount.value <= 0) {
     notify.error(t('pos.modals.returns.selectAtLeastOne'));
     return;

@@ -31,11 +31,11 @@
         v-if="canAccessReturns"
         type="button"
         class="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:border-[var(--crimson)] transition flex items-center gap-1.5"
-        :title="$t('pos.searchReturnTooltip')"
+        :title="canCreateReturn ? $t('pos.searchReturnTooltip') : $t('pos.searchInvoiceTooltip')"
         @click="$emit('open-returns')"
       >
         <Search class="w-4 h-4 text-[var(--muted)]" />
-        <span class="hidden lg:inline">{{ $t('pos.searchReturn') }}</span>
+        <span class="hidden lg:inline">{{ canCreateReturn ? $t('pos.searchReturn') : $t('pos.searchInvoice') }}</span>
       </button>
 
       <!-- Shift Cash Movement (Expense / Withdrawal) -->
@@ -142,5 +142,6 @@ const posStore = usePosStore();
 
 const canSell = computed(() => authStore.hasPermission('pos.sell'));
 const canManageCash = computed(() => authStore.hasPermission('pos_shifts.manage_cash'));
-const canAccessReturns = computed(() => authStore.hasPermission(['pos_returns.create', 'pos_returns.view', 'pos_sales.view']));
+const canCreateReturn = computed(() => authStore.hasPermission('pos_returns.create'));
+const canAccessReturns = computed(() => authStore.hasPermission(['pos_returns.create', 'pos_sales.view']));
 </script>
