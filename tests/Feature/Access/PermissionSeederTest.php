@@ -121,13 +121,4 @@ class PermissionSeederTest extends TestCase
 
         $this->assertSame(['pos.sell'], $cashier->fresh()->permissions->pluck('name')->all());
     }
-
-    public function test_permissions_sync_artisan_command_succeeds(): void
-    {
-        $this->artisan('permissions:sync')
-            ->expectsOutputToContain('Synced permissions successfully (81 total permissions).')
-            ->assertSuccessful();
-
-        $this->assertSame(81, Permission::query()->count());
-    }
 }

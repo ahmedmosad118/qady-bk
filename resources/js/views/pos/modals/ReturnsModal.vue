@@ -406,16 +406,28 @@ async function selectInvoice(sale) {
   returnNotes.value = '';
 
   try {
-    const fullSale = await posStore.getSaleDetails(sale.id);
-    activeInvoice.value = fullSale || sale;
+    try {
+      const fullSale = await posStore.getSaleDetails(sale.id);
+      activeInvoice.value = fullSale || sale;
+    } catch (err) {
+      activeInvoice.value = null;
+      notify.error(err?.response?.data?.message || err?.message || t('common.error'));
+      return;
+    }
 
     if (canInspectReturnableItems.value) {
-      const returnData = await posStore.getReturnableItems(sale.id);
-      if (returnData?.items) {
-        returnableItems.value = returnData.items;
-        for (const item of returnData.items) {
-          returnQuantities.value[item.pos_sale_item_id] = 0;
+      try {
+        const returnData = await posStore.getReturnableItems(sale.id);
+        if (returnData?.items) {
+          returnableItems.value = returnData.items;
+          for (const item of returnData.items) {
+            returnQuantities.value[item.pos_sale_item_id] = 0;
+          }
         }
+      } catch (err) {
+        returnableItems.value = [];
+        returnQuantities.value = {};
+        notify.error(err?.response?.data?.message || err?.message || t('common.error'));
       }
     } else if (Array.isArray(activeInvoice.value?.items)) {
       returnableItems.value = activeInvoice.value.items.map((item) => ({
@@ -429,9 +441,6 @@ async function selectInvoice(sale) {
         can_return: false,
       }));
     }
-  } catch (err) {
-    activeInvoice.value = null;
-    notify.error(err?.response?.data?.message || err?.message || t('common.error'));
   } finally {
     loadingInvoice.value = false;
   }
