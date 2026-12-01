@@ -91,14 +91,16 @@ class PosShiftQueryService
     public function aggregateShiftSales(PosShift $shift): array
     {
         $stats = PosSale::query()
-            ->leftJoin('payment_methods', 'pos_sales.payment_method_id', '=', 'payment_methods.id')
+            ->leftJoin('payment_sales_payment', 'pos_sales.id', '=', 'payment_sales_payment.pos_sale_id')
+            ->leftJoin('payment_methods', 'payment_sales_payment.payment_method_id', '=', 'payment_methods.id')
             ->where('pos_sales.shift_id', $shift->id)
             ->selectRaw(
-                'COUNT(pos_sales.id) as sales_count, '.
-                'COALESCE(SUM(pos_sales.grand_total), 0) as total_sales_amount, '.
-                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN pos_sales.grand_total ELSE 0 END), 0) as visa_sales, '.
-                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN pos_sales.grand_total ELSE 0 END), 0) as bank_transfer_sales',
+                'COUNT(DISTINCT pos_sales.id) as sales_count, '.
+                '(SELECT COALESCE(SUM(s2.grand_total), 0) FROM pos_sales s2 WHERE s2.shift_id = ?) as total_sales_amount, '.
+                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN payment_sales_payment.amount ELSE 0 END), 0) as visa_sales, '.
+                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN payment_sales_payment.amount ELSE 0 END), 0) as bank_transfer_sales',
                 [
+                    $shift->id,
                     PaymentMethodType::VISA->value,
                     PaymentMethodType::BANK_TRANSFER->value,
                 ]
@@ -131,6 +133,7 @@ class PosShiftQueryService
             'sales' => fn ($q) => $q->with([
                 'customer:id,name,phone',
                 'paymentMethod:id,name,type',
+                'payments.paymentMethod:id,name,type',
                 'creator:id,name',
             ])->latest('id')->limit(50),
         ]);

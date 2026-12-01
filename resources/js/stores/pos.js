@@ -763,7 +763,7 @@ export const usePosStore = defineStore('pos', {
      * - Retains stable client_uuid during retry or timeouts.
      * - Safely queues offline sales with confirmed storage write before clearing cart.
      */
-    async checkout({ payment_method_id, paid_amount = 0, notes = '' }) {
+    async checkout({ payments = [], payment_method_id = null, paid_amount = 0, notes = '' }) {
       const notify = useNotificationStore();
 
       if (this.submittingSale) {
@@ -788,12 +788,29 @@ export const usePosStore = defineStore('pos', {
       }
       const clientUuid = this.cart.client_uuid;
 
+      const normalizedPayments = Array.isArray(payments) && payments.length > 0
+        ? payments.map((p) => ({
+            payment_method_id: Number(p.payment_method_id),
+            amount: Number(p.amount),
+            tendered_amount: Number(p.tendered_amount ?? p.amount),
+            change_amount: Number(p.change_amount ?? 0),
+            reference: p.reference ? String(p.reference).trim() : null,
+          }))
+        : (payment_method_id
+            ? [{
+                payment_method_id: Number(payment_method_id),
+                amount: this.cartGrandTotal,
+                tendered_amount: Number(paid_amount) || this.cartGrandTotal,
+                change_amount: Math.max(0, (Number(paid_amount) || this.cartGrandTotal) - this.cartGrandTotal),
+                reference: null,
+              }]
+            : []);
+
       const payload = {
         client_uuid: clientUuid,
         shift_id: this.activeShift.id,
-        warehouse_id: this.currentWarehouse?.id,
         customer_id: this.cart.customer?.id || null,
-        payment_method_id: payment_method_id,
+        payments: normalizedPayments,
         invoice_discount_type: this.cart.invoice_discount_value > 0 ? this.cart.invoice_discount_type : null,
         invoice_discount_value: this.cart.invoice_discount_value > 0 ? this.cart.invoice_discount_value : null,
         notes: notes.trim() || this.cart.notes || null,
@@ -812,11 +829,7 @@ export const usePosStore = defineStore('pos', {
         const resp = await api.post('/pos/sales', payload);
         const sale = resp.data.data;
 
-        this.lastCompletedSale = {
-          ...sale,
-          paid_amount: Number(paid_amount) || Number(sale.grand_total),
-          change_amount: Math.max(0, (Number(paid_amount) || Number(sale.grand_total)) - Number(sale.grand_total)),
-        };
+        this.lastCompletedSale = sale;
 
         // Deduct local quantities in memory for instant feedback
         for (const it of payload.items) {

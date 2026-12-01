@@ -158,21 +158,27 @@
               <span class="text-base font-mono font-black">{{ formatMoney(sale.grand_total) }} {{ $t('common.currency') }}</span>
             </div>
 
-            <!-- Payment Details -->
-            <div class="pt-1.5 space-y-1 border-t border-neutral-300">
-              <div class="flex justify-between text-[11px]">
-                <span class="text-neutral-600">{{ $t('pos.modals.receipt.paymentMethod') }}</span>
-                <b class="font-bold">{{ paymentMethodName }}</b>
-              </div>
-
-              <div v-if="isCashPayment" class="flex justify-between text-[11px]">
-                <span class="text-neutral-600">{{ $t('pos.modals.receipt.paidAmount') }}</span>
-                <span class="font-mono font-bold">{{ formatMoney(sale.paid_amount || sale.grand_total) }} {{ $t('common.currency') }}</span>
-              </div>
-
-              <div v-if="isCashPayment" class="flex justify-between text-[11px]">
-                <span class="text-neutral-600">{{ $t('pos.modals.receipt.changeAmount') }}</span>
-                <span class="font-mono font-bold text-emerald-900">{{ formatMoney(sale.change_amount || 0) }} {{ $t('common.currency') }}</span>
+            <!-- Payment Details (from persisted payment_sales_payment records) -->
+            <div class="pt-1.5 space-y-1.5 border-t border-neutral-300">
+              <div
+                v-for="(pay, pIdx) in receiptPayments"
+                :key="pIdx"
+                class="space-y-0.5 text-[11px]"
+              >
+                <div class="flex justify-between">
+                  <span class="text-neutral-600">{{ pay.label }}</span>
+                  <b class="font-mono font-bold">{{ formatMoney(pay.amount) }} {{ $t('common.currency') }}</b>
+                </div>
+                <div v-if="pay.isCash && (pay.tendered > pay.amount || pay.change > 0)" class="flex justify-between text-[10px] text-neutral-600 ps-2">
+                  <span>{{ $t('pos.modals.receipt.paidAmount') }} / {{ $t('pos.modals.receipt.changeAmount') }}</span>
+                  <span class="font-mono">
+                    {{ formatMoney(pay.tendered) }} / {{ formatMoney(pay.change) }} {{ $t('common.currency') }}
+                  </span>
+                </div>
+                <div v-if="pay.reference" class="flex justify-between text-[10px] text-neutral-500 ps-2">
+                  <span>#</span>
+                  <span class="font-mono">{{ pay.reference }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -274,21 +280,40 @@ const cashierName = computed(() => {
   return props.sale.creator?.name || authStore.user?.name || '';
 });
 
-const paymentMethodName = computed(() => {
-  const pm = props.sale.payment_method || props.sale.paymentMethod;
+function resolveMethodLabel(pm) {
   if (!pm) return t('pos.paymentMethods.cash');
+  if (pm.name) return pm.name;
   if (pm.type && te(`pos.paymentMethods.${pm.type}`)) {
     return t(`pos.paymentMethods.${pm.type}`);
   }
-  return pm.name || t('pos.paymentMethods.cash');
-});
+  return t('pos.paymentMethods.cash');
+}
 
-const isCashPayment = computed(() => {
-  const type = props.sale.payment_method?.type || props.sale.paymentMethod?.type;
-  if (type) {
-    return type === 'cash';
+const receiptPayments = computed(() => {
+  const list = props.sale.payments;
+  if (Array.isArray(list) && list.length > 0) {
+    return list.map((p) => {
+      const pm = p.payment_method || p.paymentMethod;
+      return {
+        label: resolveMethodLabel(pm),
+        isCash: pm?.type === 'cash',
+        amount: Number(p.amount || 0),
+        tendered: Number(p.tendered_amount ?? p.amount ?? 0),
+        change: Number(p.change_amount || 0),
+        reference: p.reference || null,
+      };
+    });
   }
-  return true;
+
+  const pm = props.sale.payment_method || props.sale.paymentMethod;
+  return [{
+    label: resolveMethodLabel(pm),
+    isCash: pm?.type === 'cash',
+    amount: Number(props.sale.grand_total || 0),
+    tendered: Number(props.sale.paid_amount || props.sale.grand_total || 0),
+    change: Number(props.sale.change_amount || 0),
+    reference: null,
+  }];
 });
 
 const formattedDate = computed(() => {

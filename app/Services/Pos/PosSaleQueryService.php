@@ -17,7 +17,7 @@ class PosSaleQueryService
     /**
      * Paginate sales with filters: search, shift_id, payment_method_id, date_from, date_to.
      *
-     * @param array<string, mixed> $filters
+     * @param  array<string, mixed>  $filters
      */
     public function paginateSales(array $filters, int $perPage = 15): LengthAwarePaginator
     {
@@ -35,6 +35,7 @@ class PosSaleQueryService
                 'customer:id,name,phone,mobile',
                 'creator:id,name',
                 'paymentMethod:id,name,type',
+                'payments.paymentMethod:id,name,type',
                 'shift:id,shift_number',
                 'inventoryDocuments:id,document_number,referenceable_type,referenceable_id',
             ])
@@ -56,7 +57,10 @@ class PosSaleQueryService
                 }
             }))
             ->when($filters['shift_id'] ?? null, fn (Builder $q, $id) => $q->where('shift_id', $id))
-            ->when($filters['payment_method_id'] ?? null, fn (Builder $q, $id) => $q->where('payment_method_id', $id))
+            ->when($filters['payment_method_id'] ?? null, fn (Builder $q, $id) => $q->where(function (Builder $sub) use ($id): void {
+                $sub->whereHas('payments', fn (Builder $pq) => $pq->where('payment_method_id', $id))
+                    ->orWhere('payment_method_id', $id);
+            }))
             ->when($filters['date_from'] ?? null, fn (Builder $q, $from) => $q->whereDate('sold_at', '>=', $from))
             ->when($filters['date_to'] ?? null, fn (Builder $q, $to) => $q->whereDate('sold_at', '<=', $to))
             ->orderByDesc('id')
@@ -67,7 +71,7 @@ class PosSaleQueryService
     {
         return PosSale::query()
             ->where('invoice_number', $invoiceNumber)
-            ->with(['items.product', 'paymentMethod', 'customer', 'shift', 'creator', 'returns'])
+            ->with(['items.product', 'paymentMethod', 'payments.paymentMethod', 'customer', 'shift', 'creator', 'returns'])
             ->firstOrFail();
     }
 
@@ -76,6 +80,7 @@ class PosSaleQueryService
         return $sale->load([
             'items.product',
             'paymentMethod',
+            'payments.paymentMethod',
             'customer',
             'shift.openedBy:id,name',
             'shift.closedBy:id,name',

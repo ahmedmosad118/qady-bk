@@ -78,7 +78,15 @@ class PosSale extends Model
     }
 
     /**
-     * The payment method used.
+     * Payment records allocated to this sale (authoritative source of truth).
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(PaymentSalesPayment::class, 'pos_sale_id');
+    }
+
+    /**
+     * The legacy primary payment method used (kept for backward compatibility).
      */
     public function paymentMethod(): BelongsTo
     {

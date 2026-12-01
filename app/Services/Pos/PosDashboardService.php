@@ -25,15 +25,18 @@ class PosDashboardService
         $endOfDay = $day->copy()->endOfDay();
 
         $salesStats = PosSale::query()
-            ->leftJoin('payment_methods', 'pos_sales.payment_method_id', '=', 'payment_methods.id')
+            ->leftJoin('payment_sales_payment', 'pos_sales.id', '=', 'payment_sales_payment.pos_sale_id')
+            ->leftJoin('payment_methods', 'payment_sales_payment.payment_method_id', '=', 'payment_methods.id')
             ->whereBetween('pos_sales.sold_at', [$startOfDay, $endOfDay])
             ->selectRaw(
-                'COUNT(pos_sales.id) as invoice_count, ' .
-                'COALESCE(SUM(pos_sales.grand_total), 0) as gross_sales, ' .
-                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN pos_sales.grand_total ELSE 0 END), 0) as cash_sales, ' .
-                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN pos_sales.grand_total ELSE 0 END), 0) as visa_sales, ' .
-                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN pos_sales.grand_total ELSE 0 END), 0) as bank_transfer_sales',
+                'COUNT(DISTINCT pos_sales.id) as invoice_count, '.
+                '(SELECT COALESCE(SUM(s2.grand_total), 0) FROM pos_sales s2 WHERE s2.sold_at BETWEEN ? AND ?) as gross_sales, '.
+                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN payment_sales_payment.amount ELSE 0 END), 0) as cash_sales, '.
+                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN payment_sales_payment.amount ELSE 0 END), 0) as visa_sales, '.
+                'COALESCE(SUM(CASE WHEN payment_methods.type = ? THEN payment_sales_payment.amount ELSE 0 END), 0) as bank_transfer_sales',
                 [
+                    $startOfDay,
+                    $endOfDay,
                     PaymentMethodType::CASH->value,
                     PaymentMethodType::VISA->value,
                     PaymentMethodType::BANK_TRANSFER->value,

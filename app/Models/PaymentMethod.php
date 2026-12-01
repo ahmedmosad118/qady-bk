@@ -77,6 +77,14 @@ class PaymentMethod extends Model
     }
 
     /**
+     * POS sale payment allocations using this payment method.
+     */
+    public function salePayments(): HasMany
+    {
+        return $this->hasMany(PaymentSalesPayment::class, 'payment_method_id');
+    }
+
+    /**
      * Sales paid using this payment method.
      */
     public function sales(): HasMany

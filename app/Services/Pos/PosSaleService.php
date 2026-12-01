@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\InventoryDocument;
 use App\Models\InventoryDocumentItem;
 use App\Models\PaymentMethod;
+use App\Models\PaymentSalesPayment;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosShift;
@@ -49,11 +50,14 @@ class PosSaleService
     public const SALE_RELATIONS = [
         'items.product',
         'paymentMethod',
+        'payments.paymentMethod',
         'customer',
         'shift',
         'creator',
         'inventoryDocuments',
     ];
+
+    protected const PAYMENT_SCALE = 6;
 
     protected const CLIENT_UUID_LOCK_SECONDS = 15;
 
@@ -224,11 +228,8 @@ class PosSaleService
                 // Lock the shift row for the whole transaction to serialize expected_cash updates per shift.
                 $shift = $this->lockOpenShift((int) ($data['shift_id'] ?? 0), $user);
 
-                // Resolve the payment method, customer, and default warehouse for stock movements.
-                $paymentMethod = $this->resolvePaymentMethod((int) ($data['payment_method_id'] ?? 0));
+                // Resolve customer and default warehouse for stock movements.
                 $customer = $this->resolveCustomer($data['customer_id'] ?? null);
-
-                // Resolve warehouse could be used in multi-warehouse scenarios.
                 $warehouse = $this->warehouseResolver->resolve();
 
                 // Normalize and consolidate items.
@@ -248,17 +249,23 @@ class PosSaleService
                     $data['invoice_discount_value'] ?? null
                 );
 
-                // Insert the sale, items, cash transaction (if applicable), and post the delivery document.
-                $sale = $this->insertSale($shift, $paymentMethod, $customer, $invoice, $data['notes'] ?? null, $user, $clientUuid);
-                $this->insertSaleItems($sale, $invoice['items']);
+                // Resolve and validate payment allocations against the computed grand total.
+                $paymentSummary = $this->resolveAndValidatePayments($data, $invoice['grand_total']);
+                $primaryPaymentMethod = $paymentSummary['primary_payment_method'];
 
-                if ($paymentMethod->isCash()) {
-                    $this->recordCashSale($shift, $sale, $invoice['grand_total'], $user);
+                // Insert the sale, items, payments, cash transaction (if applicable), and post the delivery document.
+                $sale = $this->insertSale($shift, $primaryPaymentMethod, $customer, $invoice, $data['notes'] ?? null, $user, $clientUuid);
+                $this->insertSaleItems($sale, $invoice['items']);
+                $this->insertSalePayments($sale, $paymentSummary['payments']);
+
+                $cashAllocatedMoney = Decimal::round($paymentSummary['cash_allocated_total'], Decimal::MONEY_SCALE);
+                if (Decimal::isPositive($cashAllocatedMoney, Decimal::MONEY_SCALE)) {
+                    $this->recordCashSale($shift, $sale, $cashAllocatedMoney, $user);
                 }
 
                 $document = $this->postDeliveryDocument($sale, $warehouse, $invoice['items'], $user);
 
-                return $this->hydrateSale($sale, $shift, $paymentMethod, $customer, $user, $products, $document);
+                return $this->hydrateSale($sale, $shift, $primaryPaymentMethod, $customer, $user, $products, $document);
             });
         } catch (QueryException $e) {
             // Lost a race on the client_uuid unique index: return the winner's sale if payload matches.
@@ -296,7 +303,6 @@ class PosSaleService
         if (
             (int) $existing->shift_id !== (int) ($data['shift_id'] ?? 0)
             || $existingCustomerId !== $incomingCustomerId
-            || (int) $existing->payment_method_id !== (int) ($data['payment_method_id'] ?? 0)
             || trim((string) ($existing->notes ?? '')) !== trim((string) ($data['notes'] ?? ''))
             || ! $this->discountMatches(
                 $existing->invoice_discount_type,
@@ -305,6 +311,7 @@ class PosSaleService
                 $data['invoice_discount_type'] ?? null,
                 $data['invoice_discount_value'] ?? null
             )
+            || ! $this->paymentsMatch($existing, $data)
         ) {
             $this->throwIdempotencyMismatch();
         }
@@ -390,6 +397,89 @@ class PosSaleService
         return Decimal::comp($roundedIncoming, $roundedExisting, Decimal::MONEY_SCALE) === 0;
     }
 
+    /**
+     * Compare normalized incoming payment lines (or legacy single payment_method_id) against persisted payments.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function paymentsMatch(PosSale $existing, array $data): bool
+    {
+        $existingPayments = $existing->payments;
+
+        if (is_array($data['payments'] ?? null) && $data['payments'] !== []) {
+            $incomingRaw = $data['payments'];
+        } elseif (! empty($data['payment_method_id'])) {
+            $incomingRaw = [[
+                'payment_method_id' => (int) $data['payment_method_id'],
+                'amount' => $existing->grand_total,
+                'tendered_amount' => $existing->grand_total,
+                'change_amount' => '0.000000',
+                'reference' => null,
+            ]];
+        } else {
+            return false;
+        }
+
+        if (count($incomingRaw) !== $existingPayments->count()) {
+            return false;
+        }
+
+        $normalizeRow = static function (int $methodId, string $amount, string $tendered, string $change, ?string $ref): string {
+            return implode('|', [
+                $methodId,
+                Decimal::fromNumeric($amount, self::PAYMENT_SCALE),
+                Decimal::fromNumeric($tendered, self::PAYMENT_SCALE),
+                Decimal::fromNumeric($change, self::PAYMENT_SCALE),
+                trim((string) ($ref ?? '')),
+            ]);
+        };
+
+        $incomingNormalized = [];
+        foreach ($incomingRaw as $raw) {
+            if (! is_array($raw)) {
+                return false;
+            }
+            $methodId = (int) ($raw['payment_method_id'] ?? 0);
+            $parsedAmt = Decimal::parse($raw['amount'] ?? null);
+            if ($methodId <= 0 || $parsedAmt === null) {
+                return false;
+            }
+            $amt = Decimal::round($parsedAmt, self::PAYMENT_SCALE);
+            $parsedTendered = isset($raw['tendered_amount']) && $raw['tendered_amount'] !== ''
+                ? Decimal::parse($raw['tendered_amount'])
+                : $amt;
+            if ($parsedTendered === null) {
+                return false;
+            }
+            $tendered = Decimal::round($parsedTendered, self::PAYMENT_SCALE);
+
+            $parsedChange = isset($raw['change_amount']) && $raw['change_amount'] !== ''
+                ? Decimal::parse($raw['change_amount'])
+                : Decimal::max('0.000000', Decimal::sub($tendered, $amt, self::PAYMENT_SCALE), self::PAYMENT_SCALE);
+            if ($parsedChange === null) {
+                return false;
+            }
+            $change = Decimal::round($parsedChange, self::PAYMENT_SCALE);
+
+            $incomingNormalized[] = $normalizeRow($methodId, $amt, $tendered, $change, $raw['reference'] ?? null);
+        }
+
+        $existingNormalized = $existingPayments
+            ->map(static fn (PaymentSalesPayment $p): string => $normalizeRow(
+                (int) $p->payment_method_id,
+                (string) $p->amount,
+                (string) $p->tendered_amount,
+                (string) $p->change_amount,
+                $p->reference
+            ))
+            ->all();
+
+        sort($incomingNormalized);
+        sort($existingNormalized);
+
+        return $incomingNormalized === $existingNormalized;
+    }
+
     protected function throwIdempotencyMismatch(): never
     {
         throw ValidationException::withMessages([
@@ -420,23 +510,196 @@ class PosSaleService
         return $shift;
     }
 
-    protected function resolvePaymentMethod(int $paymentMethodId): PaymentMethod
+    /**
+     * Validate and normalize one or multiple payment allocations against the sale grand total.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{
+     *     payments: list<array<string, mixed>>,
+     *     primary_payment_method: PaymentMethod,
+     *     cash_allocated_total: string
+     * }
+     */
+    protected function resolveAndValidatePayments(array $data, string $grandTotal): array
     {
-        $paymentMethod = PaymentMethod::query()->find($paymentMethodId);
+        $rawPayments = $data['payments'] ?? null;
+        $isLegacyFallback = ! is_array($rawPayments) || $rawPayments === [];
+        $errorKey = $isLegacyFallback ? 'payment_method_id' : 'payments';
 
-        if ($paymentMethod === null) {
+        if ($isLegacyFallback) {
+            $fallbackMethodId = (int) ($data['payment_method_id'] ?? 0);
+            if ($fallbackMethodId <= 0) {
+                throw ValidationException::withMessages([
+                    $errorKey => [__('pos.errors.payments_required')],
+                ]);
+            }
+
+            $rawPayments = [[
+                'payment_method_id' => $fallbackMethodId,
+                'amount' => $grandTotal,
+                'tendered_amount' => $grandTotal,
+                'change_amount' => '0.000000',
+                'reference' => null,
+            ]];
+        }
+
+        $methodIds = array_values(array_unique(array_map(
+            static fn (mixed $p): int => is_array($p) ? (int) ($p['payment_method_id'] ?? 0) : 0,
+            $rawPayments
+        )));
+
+        $methods = PaymentMethod::query()
+            ->whereIn('id', $methodIds)
+            ->get()
+            ->keyBy('id');
+
+        $normalizedPayments = [];
+        $totalAllocated = Decimal::fromNumeric(0, self::PAYMENT_SCALE);
+        $cashAllocatedTotal = Decimal::fromNumeric(0, self::PAYMENT_SCALE);
+        $primaryMethod = null;
+
+        foreach ($rawPayments as $raw) {
+            if (! is_array($raw)) {
+                throw ValidationException::withMessages([
+                    'payments' => [__('pos.errors.payments_required')],
+                ]);
+            }
+
+            $methodId = (int) ($raw['payment_method_id'] ?? 0);
+            /** @var PaymentMethod|null $method */
+            $method = $methods->get($methodId);
+
+            if ($method === null) {
+                throw ValidationException::withMessages([
+                    $errorKey => [__('pos.errors.payment_method_not_found')],
+                ]);
+            }
+
+            if (! $method->is_active) {
+                throw ValidationException::withMessages([
+                    $errorKey => [__('pos.errors.payment_method_inactive')],
+                ]);
+            }
+
+            $primaryMethod ??= $method;
+
+            $parsedAmount = Decimal::parse($raw['amount'] ?? null);
+            $amount = $parsedAmount !== null ? Decimal::round($parsedAmount, self::PAYMENT_SCALE) : null;
+            if ($amount === null || ! Decimal::isPositive($amount, self::PAYMENT_SCALE)) {
+                throw ValidationException::withMessages([
+                    'payments' => [__('pos.errors.invalid_payment_amount')],
+                ]);
+            }
+
+            $rawTendered = $raw['tendered_amount'] ?? null;
+            if ($rawTendered === null || $rawTendered === '') {
+                $tendered = $amount;
+            } else {
+                $parsedTendered = Decimal::parse($rawTendered);
+                if ($parsedTendered === null || Decimal::isNegative($parsedTendered, self::PAYMENT_SCALE)) {
+                    throw ValidationException::withMessages([
+                        'payments' => [__('pos.errors.invalid_tendered_amount')],
+                    ]);
+                }
+                $tendered = Decimal::round($parsedTendered, self::PAYMENT_SCALE);
+            }
+
+            $rawChange = $raw['change_amount'] ?? null;
+            if ($method->isCash()) {
+                if (Decimal::comp($tendered, $amount, self::PAYMENT_SCALE) < 0) {
+                    throw ValidationException::withMessages([
+                        'payments' => [__('pos.errors.cash_tendered_less_than_amount')],
+                    ]);
+                }
+
+                $expectedChange = Decimal::sub($tendered, $amount, self::PAYMENT_SCALE);
+                if ($rawChange !== null && $rawChange !== '') {
+                    $parsedChange = Decimal::parse($rawChange);
+                    if ($parsedChange === null || Decimal::comp(Decimal::round($parsedChange, self::PAYMENT_SCALE), $expectedChange, self::PAYMENT_SCALE) !== 0) {
+                        throw ValidationException::withMessages([
+                            'payments' => [__('pos.errors.invalid_change_amount')],
+                        ]);
+                    }
+                }
+
+                $change = $expectedChange;
+                $cashAllocatedTotal = Decimal::add($cashAllocatedTotal, $amount, self::PAYMENT_SCALE);
+            } else {
+                if (Decimal::comp($tendered, $amount, self::PAYMENT_SCALE) !== 0) {
+                    throw ValidationException::withMessages([
+                        'payments' => [__('pos.errors.non_cash_tendered_mismatch')],
+                    ]);
+                }
+
+                if ($rawChange !== null && $rawChange !== '') {
+                    $parsedChange = Decimal::parse($rawChange);
+                    if ($parsedChange === null || Decimal::comp(Decimal::round($parsedChange, self::PAYMENT_SCALE), '0.000000', self::PAYMENT_SCALE) !== 0) {
+                        throw ValidationException::withMessages([
+                            'payments' => [__('pos.errors.non_cash_tendered_mismatch')],
+                        ]);
+                    }
+                }
+
+                $change = '0.000000';
+            }
+
+            $totalAllocated = Decimal::add($totalAllocated, $amount, self::PAYMENT_SCALE);
+
+            $ref = isset($raw['reference']) ? trim((string) $raw['reference']) : null;
+            $normalizedPayments[] = [
+                'payment_method_id' => $method->id,
+                'amount' => $amount,
+                'tendered_amount' => $tendered,
+                'change_amount' => $change,
+                'reference' => $ref !== '' ? $ref : null,
+            ];
+        }
+
+        $expectedTotal = Decimal::fromNumeric($grandTotal, self::PAYMENT_SCALE);
+        $diff = Decimal::comp($totalAllocated, $expectedTotal, self::PAYMENT_SCALE);
+        if ($diff < 0) {
             throw ValidationException::withMessages([
-                'payment_method_id' => [__('pos.errors.payment_method_not_found')],
+                'payments' => [__('pos.errors.payment_total_underpaid', [
+                    'paid' => Decimal::round($totalAllocated, Decimal::MONEY_SCALE),
+                    'total' => Decimal::round($expectedTotal, Decimal::MONEY_SCALE),
+                ])],
+            ]);
+        }
+        if ($diff > 0) {
+            throw ValidationException::withMessages([
+                'payments' => [__('pos.errors.payment_total_overpaid', [
+                    'paid' => Decimal::round($totalAllocated, Decimal::MONEY_SCALE),
+                    'total' => Decimal::round($expectedTotal, Decimal::MONEY_SCALE),
+                ])],
             ]);
         }
 
-        if (! $paymentMethod->is_active) {
-            throw ValidationException::withMessages([
-                'payment_method_id' => [__('pos.errors.payment_method_inactive')],
-            ]);
-        }
+        return [
+            'payments' => $normalizedPayments,
+            'primary_payment_method' => $primaryMethod,
+            'cash_allocated_total' => $cashAllocatedTotal,
+        ];
+    }
 
-        return $paymentMethod;
+    /**
+     * One INSERT for all payment allocations regardless of payment line count.
+     *
+     * @param  list<array<string, mixed>>  $payments
+     */
+    protected function insertSalePayments(PosSale $sale, array $payments): void
+    {
+        $now = Carbon::now();
+
+        PaymentSalesPayment::query()->insert(array_map(static fn (array $p): array => [
+            'pos_sale_id' => $sale->id,
+            'payment_method_id' => $p['payment_method_id'],
+            'amount' => $p['amount'],
+            'tendered_amount' => $p['tendered_amount'],
+            'change_amount' => $p['change_amount'],
+            'reference' => $p['reference'],
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $payments));
     }
 
     /**
@@ -591,7 +854,7 @@ class PosSaleService
             ->setRelation('customer', $customer)
             ->setRelation('creator', $user->withoutRelations())
             ->setRelation('inventoryDocuments', new Collection([$document->withoutRelations()]))
-            ->load('items');
+            ->load(['items', 'payments.paymentMethod']);
 
         foreach ($sale->items as $item) {
             $item->setRelation('product', $products->get($item->product_id));
