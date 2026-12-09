@@ -38,6 +38,7 @@ const {
   computeRemainingAmount,
   isPaymentReconciled,
   buildNormalizedPaymentLines,
+  allocatePaymentLinesFromTendered,
 } = await import('../../resources/js/utils/posPayment.js');
 
 describe('POS Frontend Monetary Precision & Payment Calculations', () => {
@@ -177,6 +178,25 @@ describe('POS Frontend Monetary Precision & Payment Calculations', () => {
           reference: 'VISA-99',
         },
       ]);
+    });
+
+    it('derives allocated amount and change from single tendered_amount input across cash and non-cash lines', () => {
+      const allocated = allocatePaymentLinesFromTendered(
+        [
+          { uid: 1, payment_method_id: 1, tendered_amount: 500 },
+          { uid: 2, payment_method_id: 2, tendered_amount: 300, reference: 'REF-1' },
+        ],
+        600,
+        (line) => line.payment_method_id === 1
+      );
+
+      assert.equal(allocated[0].amount, 300);
+      assert.equal(allocated[0].tendered_amount, 500);
+      assert.equal(allocated[0].change_amount, 200);
+      assert.equal(allocated[1].amount, 300);
+      assert.equal(allocated[1].tendered_amount, 300);
+      assert.equal(allocated[1].change_amount, 0);
+      assert.equal(computeTotalAllocated(allocated), 600);
     });
   });
 });

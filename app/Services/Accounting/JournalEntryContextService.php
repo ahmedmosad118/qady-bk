@@ -30,6 +30,7 @@ class JournalEntryContextService
             $errorKey = match ($expectedType) {
                 JournalType::Purchase => 'accounting.errors.purchase_journal_missing',
                 JournalType::Expense => 'accounting.errors.expense_journal_missing',
+                JournalType::Sales => 'accounting.errors.sales_journal_missing',
                 default => 'accounting.errors.journal_type_mismatch',
             };
 

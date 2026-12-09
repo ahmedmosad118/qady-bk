@@ -20,6 +20,7 @@ class PosShiftService
     public function __construct(
         protected PosNumberService $numberService,
         protected PosShiftQueryService $queryService,
+        protected PosShiftAccountingService $shiftAccountingService,
     ) {}
 
     /**
@@ -136,6 +137,8 @@ class PosShiftService
             $tx->created_by = $user->id;
             $tx->created_at = $closedAt;
             $tx->save();
+
+            $this->shiftAccountingService->postShiftClosingEntries($locked, $user, $difference, $closedAt);
 
             return $locked->setRelation('closedBy', $user);
         });
@@ -316,6 +319,14 @@ class PosShiftService
     public function paginateSales(PosShift $shift, int $perPage = 20): LengthAwarePaginator
     {
         return $this->queryService->paginateSales($shift, $perPage);
+    }
+
+    /**
+     * Paginate accounting journal entries belonging to a shift.
+     */
+    public function paginateJournalEntries(PosShift $shift, int $perPage = 20): LengthAwarePaginator
+    {
+        return $this->queryService->paginateJournalEntries($shift, $perPage);
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Pos;
 
 use App\Enums\PaymentMethodType;
+use App\Models\JournalEntry;
 use App\Models\PosSale;
 use App\Models\PosShift;
 use App\Models\PosShiftTransaction;
@@ -84,6 +85,22 @@ class PosShiftQueryService
     }
 
     /**
+     * Paginate accounting journal entries belonging to a shift.
+     */
+    public function paginateJournalEntries(PosShift $shift, int $perPage = 20): LengthAwarePaginator
+    {
+        $paginated = $shift->journalEntries()
+            ->with(['journal:id,code,name,type'])
+            ->withSum('lines as total_debit', 'debit')
+            ->withSum('lines as total_credit', 'credit')
+            ->paginate(min(max($perPage, 1), 100));
+
+        $paginated->getCollection()->transform(fn (JournalEntry $entry): JournalEntry => $this->formatShiftJournalEntry($entry));
+
+        return $paginated;
+    }
+
+    /**
      * Aggregate shift sales count and totals by payment method type in a single SQL query.
      *
      * @return array{sales_count: int, total_sales_amount: string, visa_sales: string, bank_transfer_sales: string}
@@ -141,6 +158,13 @@ class PosShiftQueryService
         $salesStats = $this->aggregateShiftSales($shift);
         $openingBalance = Decimal::fromNumeric($shift->opening_balance, Decimal::MONEY_SCALE);
         $totalReturnsCount = $shift->returns()->count();
+        $journalEntries = $shift->journalEntries()
+            ->with(['journal:id,code,name,type'])
+            ->withSum('lines as total_debit', 'debit')
+            ->withSum('lines as total_credit', 'credit')
+            ->get()
+            ->map(fn (JournalEntry $entry): JournalEntry => $this->formatShiftJournalEntry($entry))
+            ->values();
 
         return [
             'shift' => $shift,
@@ -158,6 +182,15 @@ class PosShiftQueryService
             'bank_transfer_sales' => $salesStats['bank_transfer_sales'],
             'sales_count' => $salesStats['sales_count'],
             'returns_count' => $totalReturnsCount,
+            'journal_entries' => $journalEntries,
         ];
+    }
+
+    private function formatShiftJournalEntry(JournalEntry $entry): JournalEntry
+    {
+        $entry->setAttribute('total_debit', Decimal::fromNumeric($entry->getAttribute('total_debit') ?? 0, Decimal::MONEY_SCALE));
+        $entry->setAttribute('total_credit', Decimal::fromNumeric($entry->getAttribute('total_credit') ?? 0, Decimal::MONEY_SCALE));
+
+        return $entry;
     }
 }

@@ -80,6 +80,11 @@ class AccountingSettingRegistry
                 'account_type' => AccountTypeCode::Expenses,
                 'required' => false,
             ],
+            'pos_cash_overage_account_id' => [
+                'key' => 'pos_cash_overage_account_id',
+                'account_type' => AccountTypeCode::OtherIncome,
+                'required' => false,
+            ],
         ];
     }
 

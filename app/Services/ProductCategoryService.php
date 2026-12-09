@@ -22,8 +22,12 @@ class ProductCategoryService
             ->whereNull('parent_id')
             ->with([
                 'stockInputAccount:id,code,name,is_active',
+                'incomeAccount:id,code,name,is_active',
                 'children' => fn ($q) => $q
-                    ->with('stockInputAccount:id,code,name,is_active')
+                    ->with([
+                        'stockInputAccount:id,code,name,is_active',
+                        'incomeAccount:id,code,name,is_active',
+                    ])
                     ->orderBy('name')
                     ->withCount(['products' => fn ($pq) => $pq->active()]),
             ])
@@ -40,11 +44,26 @@ class ProductCategoryService
     public function create(array $data): ProductCategory
     {
         return DB::transaction(function () use ($data): ProductCategory {
-            $account = $this->resolveStockInputAccount($data['stock_input_account_id'] ?? null);
+            $stockInputAccount = $this->resolveAccount(
+                $data['stock_input_account_id'] ?? null,
+                AccountTypeCode::CurrentAssets,
+                'stock_input_account_id',
+                'stock_input_account'
+            );
+            $incomeAccount = $this->resolveAccount(
+                $data['income_account_id'] ?? null,
+                AccountTypeCode::Income,
+                'income_account_id',
+                'income_account'
+            );
+
             $category = ProductCategory::create($data);
 
-            if ($account !== null) {
-                $category->setRelation('stockInputAccount', $account);
+            if ($stockInputAccount !== null) {
+                $category->setRelation('stockInputAccount', $stockInputAccount);
+            }
+            if ($incomeAccount !== null) {
+                $category->setRelation('incomeAccount', $incomeAccount);
             }
 
             return $category;
@@ -59,17 +78,45 @@ class ProductCategoryService
     public function update(ProductCategory $category, array $data): ProductCategory
     {
         return DB::transaction(function () use ($category, $data): ProductCategory {
-            $account = array_key_exists('stock_input_account_id', $data)
-                ? $this->resolveStockInputAccount($data['stock_input_account_id'])
+            $stockInputAccount = array_key_exists('stock_input_account_id', $data)
+                ? $this->resolveAccount(
+                    $data['stock_input_account_id'],
+                    AccountTypeCode::CurrentAssets,
+                    'stock_input_account_id',
+                    'stock_input_account'
+                )
+                : null;
+
+            $incomeAccount = array_key_exists('income_account_id', $data)
+                ? $this->resolveAccount(
+                    $data['income_account_id'],
+                    AccountTypeCode::Income,
+                    'income_account_id',
+                    'income_account'
+                )
                 : null;
 
             $category->update($data);
 
             $fresh = $category->fresh();
-            if ($account !== null) {
-                $fresh?->setRelation('stockInputAccount', $account);
-            } elseif ($fresh && $fresh->stock_input_account_id !== null) {
-                $fresh->load('stockInputAccount:id,code,name,is_active');
+            if ($fresh) {
+                $toLoad = [];
+
+                if ($stockInputAccount !== null) {
+                    $fresh->setRelation('stockInputAccount', $stockInputAccount);
+                } elseif ($fresh->stock_input_account_id !== null) {
+                    $toLoad[] = 'stockInputAccount:id,code,name,is_active';
+                }
+
+                if ($incomeAccount !== null) {
+                    $fresh->setRelation('incomeAccount', $incomeAccount);
+                } elseif ($fresh->income_account_id !== null) {
+                    $toLoad[] = 'incomeAccount:id,code,name,is_active';
+                }
+
+                if ($toLoad !== []) {
+                    $fresh->load($toLoad);
+                }
             }
 
             return $fresh ?? $category;
@@ -77,10 +124,14 @@ class ProductCategoryService
     }
 
     /**
-     * Ensure the given stock input account exists, is active, and has type current_assets.
+     * Ensure the given account exists, is active, and matches the expected account type.
      */
-    private function resolveStockInputAccount(mixed $accountId): ?Account
-    {
+    private function resolveAccount(
+        mixed $accountId,
+        AccountTypeCode $expectedType,
+        string $field,
+        string $translationPrefix
+    ): ?Account {
         if ($accountId === null || $accountId === '') {
             return null;
         }
@@ -92,19 +143,19 @@ class ProductCategoryService
 
         if (! $account) {
             throw ValidationException::withMessages([
-                'stock_input_account_id' => [(string) __('products.stock_input_account_not_found')],
+                $field => [(string) __("products.{$translationPrefix}_not_found")],
             ]);
         }
 
         if (! $account->is_active) {
             throw ValidationException::withMessages([
-                'stock_input_account_id' => [(string) __('products.stock_input_account_inactive')],
+                $field => [(string) __("products.{$translationPrefix}_inactive")],
             ]);
         }
 
-        if ($account->accountType?->code !== AccountTypeCode::CurrentAssets->value) {
+        if ($account->accountType?->code !== $expectedType->value) {
             throw ValidationException::withMessages([
-                'stock_input_account_id' => [(string) __('products.stock_input_account_invalid_type')],
+                $field => [(string) __("products.{$translationPrefix}_invalid_type")],
             ]);
         }
 

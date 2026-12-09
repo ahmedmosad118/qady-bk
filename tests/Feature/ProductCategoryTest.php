@@ -444,4 +444,190 @@ class ProductCategoryTest extends TestCase
         $this->assertCount(1, $searchRes->json('data'));
         $this->assertSame('135105', $searchRes->json('data.0.code'));
     }
+
+    public function test_category_can_be_created_updated_and_retrieved_with_income_account_without_affecting_stock_input_account(): void
+    {
+        $this->actingUser();
+        $this->seed(AccountingSeeder::class);
+
+        $stockInputAccount = Account::query()->where('code', '1303')->firstOrFail();
+        $salesRevenue = Account::query()->where('code', '4101')->firstOrFail();
+
+        $incomeType = AccountType::query()->where('code', AccountTypeCode::Income->value)->firstOrFail();
+        $secondIncomeAccount = Account::query()->create([
+            'account_type_id' => $incomeType->id,
+            'code' => '4110',
+            'name' => 'إيرادات كتب أطفال',
+            'is_active' => true,
+        ]);
+
+        // Existing legacy category without income_account_id remains intact
+        $legacyCategory = ProductCategory::factory()->create([
+            'name' => 'تصنيف قديم',
+            'stock_input_account_id' => $stockInputAccount->id,
+        ]);
+        $this->assertNull($legacyCategory->fresh()->income_account_id);
+
+        // Create top-level category with both stock_input_account_id and income_account_id
+        $created = $this->postJson('/api/product-categories', [
+            'name' => 'كتب الأطفال',
+            'stock_input_account_id' => $stockInputAccount->id,
+            'income_account_id' => $salesRevenue->id,
+            'is_active' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.stock_input_account_id', $stockInputAccount->id)
+            ->assertJsonPath('data.income_account_id', $salesRevenue->id)
+            ->assertJsonPath('data.income_account.id', $salesRevenue->id)
+            ->assertJsonPath('data.income_account.code', $salesRevenue->code)
+            ->json('data');
+
+        // Create child category with income_account_id
+        $child = $this->postJson('/api/product-categories', [
+            'name' => 'قصص مصورة',
+            'parent_id' => $created['id'],
+            'income_account_id' => $secondIncomeAccount->id,
+            'is_active' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.income_account_id', $secondIncomeAccount->id)
+            ->json('data');
+
+        // Verify GET tree returns saved income_account and stock_input_account for edit modal
+        $treeRes = $this->getJson('/api/product-categories')->assertOk();
+        $treeItems = collect($treeRes->json('data'))->keyBy('id');
+        $this->assertSame($salesRevenue->id, $treeItems->get($created['id'])['income_account_id']);
+        $this->assertSame($salesRevenue->code, $treeItems->get($created['id'])['income_account']['code']);
+        $this->assertSame($stockInputAccount->id, $treeItems->get($created['id'])['stock_input_account_id']);
+        $this->assertNull($treeItems->get($legacyCategory->id)['income_account_id']);
+        $this->assertSame($secondIncomeAccount->id, $treeItems->get($created['id'])['children'][0]['income_account_id']);
+
+        // Update income_account_id without altering stock_input_account_id
+        $this->putJson("/api/product-categories/{$created['id']}", [
+            'name' => 'كتب الأطفال',
+            'stock_input_account_id' => $stockInputAccount->id,
+            'income_account_id' => $secondIncomeAccount->id,
+            'is_active' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stock_input_account_id', $stockInputAccount->id)
+            ->assertJsonPath('data.income_account_id', $secondIncomeAccount->id)
+            ->assertJsonPath('data.income_account.code', $secondIncomeAccount->code);
+
+        // Clear income_account_id back to null while preserving stock_input_account_id
+        $this->putJson("/api/product-categories/{$created['id']}", [
+            'name' => 'كتب الأطفال',
+            'stock_input_account_id' => $stockInputAccount->id,
+            'income_account_id' => null,
+            'is_active' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stock_input_account_id', $stockInputAccount->id)
+            ->assertJsonPath('data.income_account_id', null);
+
+        $this->assertDatabaseHas('product_categories', [
+            'id' => $child['id'],
+            'income_account_id' => $secondIncomeAccount->id,
+        ]);
+    }
+
+    public function test_category_allows_null_income_account(): void
+    {
+        $this->actingUser();
+
+        $this->postJson('/api/product-categories', [
+            'name' => 'تصنيف بدون حساب دخل',
+            'income_account_id' => null,
+            'is_active' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.income_account_id', null);
+    }
+
+    public function test_rejects_non_existent_inactive_and_non_income_accounts_for_category(): void
+    {
+        $this->actingUser();
+        $this->seed(AccountingSeeder::class);
+
+        $incomeType = AccountType::query()->where('code', AccountTypeCode::Income->value)->firstOrFail();
+        $otherIncomeType = AccountType::query()->where('code', AccountTypeCode::OtherIncome->value)->firstOrFail();
+
+        $inactiveIncome = Account::query()->create([
+            'account_type_id' => $incomeType->id,
+            'code' => '4199',
+            'name' => 'إيراد معطل',
+            'is_active' => false,
+        ]);
+
+        $otherIncome = Account::query()->where('account_type_id', $otherIncomeType->id)->firstOrFail();
+        $expenseAccount = Account::query()->where('code', '5210')->firstOrFail();
+        $currentAssetAccount = Account::query()->where('code', '1303')->firstOrFail();
+
+        // Non-existent ID
+        $this->postJson('/api/product-categories', [
+            'name' => 'تصنيف',
+            'income_account_id' => 999999,
+            'is_active' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['income_account_id']);
+
+        // Inactive income account
+        $this->postJson('/api/product-categories', [
+            'name' => 'تصنيف',
+            'income_account_id' => $inactiveIncome->id,
+            'is_active' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['income_account_id']);
+
+        // Non-income account types (other_income, expenses, current_assets)
+        foreach ([$otherIncome->id, $expenseAccount->id, $currentAssetAccount->id] as $wrongAccountId) {
+            $this->postJson('/api/product-categories', [
+                'name' => 'تصنيف',
+                'income_account_id' => $wrongAccountId,
+                'is_active' => true,
+            ])->assertUnprocessable()->assertJsonValidationErrors(['income_account_id']);
+        }
+    }
+
+    public function test_accounts_endpoint_filters_active_income_accounts_and_protects_linked_income_account(): void
+    {
+        $this->actingUser();
+        $this->seed(AccountingSeeder::class);
+
+        $incomeType = AccountType::query()->where('code', AccountTypeCode::Income->value)->firstOrFail();
+        $otherIncomeType = AccountType::query()->where('code', AccountTypeCode::OtherIncome->value)->firstOrFail();
+        $inactiveIncome = Account::query()->create([
+            'account_type_id' => $incomeType->id,
+            'code' => '4198',
+            'name' => 'إيراد غير نشط',
+            'is_active' => false,
+        ]);
+
+        $activeIncome = Account::query()->where('code', '4101')->firstOrFail();
+        $otherIncome = Account::query()->where('account_type_id', $otherIncomeType->id)->firstOrFail();
+
+        $res = $this->getJson('/api/accounting/accounts?account_type_code=income&is_active=1&per_page=100')
+            ->assertOk();
+
+        $ids = collect($res->json('data'))->pluck('id')->all();
+        $this->assertContains($activeIncome->id, $ids);
+        $this->assertNotContains($inactiveIncome->id, $ids);
+        $this->assertNotContains($otherIncome->id, $ids);
+
+        // Link activeIncome to a category and verify it cannot be deleted, deactivated, or changed to another type
+        ProductCategory::factory()->create([
+            'name' => 'تصنيف مرتبط بإيراد',
+            'income_account_id' => $activeIncome->id,
+        ]);
+
+        $this->deleteJson("/api/accounting/accounts/{$activeIncome->id}")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['account']);
+
+        $this->putJson("/api/accounting/accounts/{$activeIncome->id}", [
+            'is_active' => false,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['is_active']);
+
+        $this->putJson("/api/accounting/accounts/{$activeIncome->id}", [
+            'account_type_id' => $otherIncomeType->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['account_type_id']);
+    }
 }

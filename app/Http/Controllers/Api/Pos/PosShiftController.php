@@ -199,4 +199,16 @@ class PosShiftController extends Controller implements HasMiddleware
             $this->shiftService->paginateSales($posShift, $request->integer('per_page', 20))
         );
     }
+
+    /**
+     * List all accounting journal entries belonging to this shift with pagination.
+     */
+    public function journalEntries(PosShift $posShift, Request $request): JsonResponse
+    {
+        $this->authorize('view', $posShift);
+
+        return $this->paginatedResponse(
+            $this->shiftService->paginateJournalEntries($posShift, $request->integer('per_page', 20))
+        );
+    }
 }

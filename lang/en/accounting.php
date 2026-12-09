@@ -64,6 +64,7 @@ return [
         'delete_linked_to_product_category' => 'Cannot delete an account linked to a product category.',
         'product_category_account_cannot_deactivate' => 'Cannot deactivate an account linked to a product category.',
         'product_category_account_must_be_current_assets' => 'An account linked to a product category must remain of type current_assets.',
+        'product_category_income_account_must_be_income' => 'An income account linked to a product category must remain of type income.',
         'account_type_inactive' => 'The selected account type is inactive.',
         'system_account_type_locked' => 'Cannot change the account type of a system account.',
         'system_account_code_locked' => 'Cannot change the code of a system account.',
@@ -85,6 +86,7 @@ return [
         'journal_entry_missing_for_source' => 'No linked journal entry was found for this purchase invoice.',
         'purchase_journal_missing' => 'The selected purchase journal does not exist, is inactive, or is not a purchase journal.',
         'expense_journal_missing' => 'The selected expense journal does not exist, is inactive, or is not an expense journal.',
+        'sales_journal_missing' => 'The selected sales journal does not exist, is inactive, or is not a sales journal.',
         'expense_account_invalid' => 'Selected account must be an active expense account.',
         'default_purchase_journal_invalid' => 'The default purchase journal must be an active purchase journal.',
         'pos_sales_journal_invalid' => 'The POS sales journal must be an active sales journal.',
@@ -203,6 +205,10 @@ return [
             'pos_cash_shortage_account_id' => [
                 'label' => 'POS Cash Shortage Account',
                 'description' => 'Expense account used to record cash drawer shortages in POS shifts.',
+            ],
+            'pos_cash_overage_account_id' => [
+                'label' => 'POS Cash Overage Account',
+                'description' => 'Other income account used to record cash drawer overages in POS shifts.',
             ],
         ],
     ],

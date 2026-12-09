@@ -451,46 +451,58 @@ const parentLocked = computed(() => {
   return row.level === 1 || (row.children || []).length > 0;
 });
 
-const selectedStockInputAccountOption = computed(() => {
-  const account = editingRow.value?.stock_input_account;
+const formatAccountOption = (account) => {
   if (!account) return null;
 
   return {
     value: account.id,
     label: `${account.code} — ${account.name}`,
   };
-});
+};
 
-const stockInputAccountsFetcher = createPaginatedFetcher(
-  '/accounting/accounts',
-  () => ({
-    account_type_code: 'current_assets',
-    is_active: 1,
-  }),
-  (account) => ({
-    value: account.id,
-    label: `${account.code} — ${account.name}`,
-  })
+const selectedStockInputAccountOption = computed(() =>
+  formatAccountOption(editingRow.value?.stock_input_account)
 );
 
-const fetchStockInputAccountOptions = async (query) => {
-  stockInputAccountsError.value = '';
+const selectedIncomeAccountOption = computed(() =>
+  formatAccountOption(editingRow.value?.income_account)
+);
 
-  try {
-    return await stockInputAccountsFetcher(query);
-  } catch (err) {
-    stockInputAccountsError.value = t('productCategories.accountsLoadError');
-    throw err;
-  }
+const createAccountOptionsFetcher = (accountTypeCode) => {
+  const fetcher = createPaginatedFetcher(
+    '/accounting/accounts',
+    () => ({
+      account_type_code: accountTypeCode,
+      is_active: 1,
+    }),
+    formatAccountOption
+  );
+
+  return async (query) => {
+    stockInputAccountsError.value = '';
+
+    try {
+      return await fetcher(query);
+    } catch (err) {
+      stockInputAccountsError.value = t('productCategories.accountsLoadError');
+      throw err;
+    }
+  };
 };
+
+const fetchStockInputAccountOptions = createAccountOptionsFetcher('current_assets');
+const fetchIncomeAccountOptions = createAccountOptionsFetcher('income');
 
 const retryLoadStockInputAccounts = async () => {
   retryingStockInputAccounts.value = true;
 
   try {
-    await fetchStockInputAccountOptions({ search: '', page: 1, perPage: 10 });
+    await Promise.all([
+      fetchStockInputAccountOptions({ search: '', page: 1, perPage: 10 }),
+      fetchIncomeAccountOptions({ search: '', page: 1, perPage: 10 }),
+    ]);
   } catch {
-    // Error state is already set by fetchStockInputAccountOptions.
+    // Error state is already set by the account options fetcher.
   } finally {
     retryingStockInputAccounts.value = false;
   }
@@ -516,6 +528,15 @@ const schema = computed(() => ({
       placeholder: 'productCategories.noStockInputAccount',
       fetchOptions: fetchStockInputAccountOptions,
       selectedOptionData: selectedStockInputAccountOption.value,
+    },
+    {
+      name: 'income_account_id',
+      label: 'productCategories.fields.incomeAccount',
+      type: 'select',
+      col: 12,
+      placeholder: 'productCategories.noIncomeAccount',
+      fetchOptions: fetchIncomeAccountOptions,
+      selectedOptionData: selectedIncomeAccountOption.value,
     },
     { name: 'is_active', label: 'productCategories.fields.isActive', type: 'boolean', col: 12, default: true },
   ],
@@ -567,6 +588,7 @@ const openCreate = () => {
     name: '',
     parent_id: null,
     stock_input_account_id: null,
+    income_account_id: null,
     is_active: true,
   };
   showModal.value = true;
@@ -581,6 +603,7 @@ const openEdit = (category) => {
     name: category.name ?? '',
     parent_id: category.parent_id ?? null,
     stock_input_account_id: category.stock_input_account_id ?? null,
+    income_account_id: category.income_account_id ?? null,
     is_active: !!category.is_active,
   };
   showModal.value = true;

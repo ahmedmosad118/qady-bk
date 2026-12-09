@@ -289,11 +289,14 @@ class AccountingSettingTest extends TestCase
         $this->assertSame([
             'pos_sales_revenue_account_id',
             'pos_cash_shortage_account_id',
+            'pos_cash_overage_account_id',
         ], $posItems->keys()->all());
         $this->assertNull($posItems->get('pos_sales_revenue_account_id')['account_id']);
         $this->assertNull($posItems->get('pos_cash_shortage_account_id')['account_id']);
+        $this->assertNull($posItems->get('pos_cash_overage_account_id')['account_id']);
         $this->assertFalse($posItems->get('pos_sales_revenue_account_id')['required']);
         $this->assertFalse($posItems->get('pos_cash_shortage_account_id')['required']);
+        $this->assertFalse($posItems->get('pos_cash_overage_account_id')['required']);
 
         $salesJournalIds = collect($res->json('data.sales_journals'))->pluck('id')->all();
         $this->assertContains($activeSalesJournal->id, $salesJournalIds);

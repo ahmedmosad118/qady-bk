@@ -287,8 +287,83 @@
               @total-updated="(total) => { shiftSalesTotalCount = total; }"
             />
           </div>
+
+          <!-- Tab 4: Accounting Journal Entries -->
+          <div v-else-if="activeTab === 'accounting'" class="space-y-3">
+            <div v-if="journalEntries.length > 0" class="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+              <table class="w-full text-xs">
+                <thead class="bg-[var(--bg)] text-[var(--muted)] border-b border-[var(--border)]">
+                  <tr>
+                    <th class="px-3.5 py-3 text-start font-bold">{{ $t('pos.shiftDetail.entryNumberCol') }}</th>
+                    <th class="px-3.5 py-3 text-start font-bold">{{ $t('pos.shiftDetail.entryTypeCol') }}</th>
+                    <th class="px-3.5 py-3 text-start font-bold">{{ $t('pos.shiftDetail.entryDateCol') }}</th>
+                    <th class="px-3.5 py-3 text-start font-bold">{{ $t('pos.shiftDetail.entryJournalCol') }}</th>
+                    <th class="px-3.5 py-3 text-end font-bold">{{ $t('pos.shiftDetail.entryDebitCol') }}</th>
+                    <th class="px-3.5 py-3 text-end font-bold">{{ $t('pos.shiftDetail.entryCreditCol') }}</th>
+                    <th class="px-3.5 py-3 text-center font-bold">{{ $t('pos.shiftDetail.entryStatusCol') }}</th>
+                    <th class="px-3.5 py-3 text-center font-bold">{{ $t('pos.shiftDetail.entryDetailsCol') }}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)]">
+                  <tr v-for="entry in journalEntries" :key="entry.id" class="hover:bg-[var(--bg)]/50 transition-colors">
+                    <td class="px-3.5 py-3 font-mono font-bold">
+                      <button
+                        type="button"
+                        class="text-[var(--text)] hover:text-[var(--crimson)] underline-offset-4 hover:underline cursor-pointer"
+                        @click="selectedEntryId = entry.id"
+                      >
+                        {{ entry.entry_number }}
+                      </button>
+                    </td>
+                    <td class="px-3.5 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--bg)] border border-[var(--border)] text-[var(--text)]">
+                        {{ entryTypeLabel(entry.source_sub_type) }}
+                      </span>
+                    </td>
+                    <td class="px-3.5 py-3 font-mono text-[11px] text-[var(--muted)]">
+                      {{ formatDate(entry.entry_date, locale) }}
+                    </td>
+                    <td class="px-3.5 py-3 text-[var(--text)] font-medium">
+                      {{ entry.journal?.name || '—' }}
+                    </td>
+                    <td class="px-3.5 py-3 text-end font-mono font-bold text-[var(--text)]">
+                      {{ formatMoney(entry.total_debit) }} {{ $t('common.currency') }}
+                    </td>
+                    <td class="px-3.5 py-3 text-end font-mono font-bold text-[var(--text)]">
+                      {{ formatMoney(entry.total_credit) }} {{ $t('common.currency') }}
+                    </td>
+                    <td class="px-3.5 py-3 text-center">
+                      <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                        {{ $t(`journalEntries.statuses.${entry.status}`) }}
+                      </span>
+                    </td>
+                    <td class="px-3.5 py-3 text-center">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-bold text-[var(--text)] hover:border-[var(--crimson)] hover:text-[var(--crimson)] transition cursor-pointer"
+                        @click="selectedEntryId = entry.id"
+                      >
+                        <BookOpenCheck class="h-3.5 w-3.5" />
+                        <span>{{ $t('pos.shiftDetail.openEntry') }}</span>
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div v-else class="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-8 text-center text-xs text-[var(--muted)]">
+              {{ $t('pos.shiftDetail.noJournalEntries') }}
+            </div>
+          </div>
         </div>
       </div>
+
+    <JournalEntryDetailModal
+      :show="!!selectedEntryId"
+      :entry-id="selectedEntryId"
+      @close="selectedEntryId = null"
+    />
 
     <!-- Drawer Footer -->
     <template #footer>
@@ -319,11 +394,14 @@ import {
   ArrowLeftRight,
   Receipt,
   Coins,
+  BookOpenCheck,
 } from 'lucide-vue-next';
 import api from '../../../services/api';
-import { formatDateTime } from '../../../utils/date';
+import { formatDate, formatDateTime } from '../../../utils/date';
+import { formatMoney } from '../../../utils/format';
 import AppDrawer from '../../../components/ui/AppDrawer.vue';
 import PosSalesTable from './PosSalesTable.vue';
+import JournalEntryDetailModal from '../../accounting/JournalEntryDetailModal.vue';
 
 const { t, te, locale } = useI18n();
 
@@ -342,14 +420,17 @@ const emit = defineEmits(['close', 'open-sale', 'print']);
 
 const summary = ref(null);
 const shift = computed(() => summary.value?.shift || props.initialShift);
+const journalEntries = computed(() => summary.value?.journal_entries || []);
 const loading = ref(true);
 const activeTab = ref('info');
 const shiftSalesTotalCount = ref(null);
+const selectedEntryId = ref(null);
 
 const tabs = computed(() => [
   { id: 'info', label: t('pos.shiftDetail.tabs.info'), icon: FileText },
   { id: 'transactions', label: t('pos.shiftDetail.tabs.transactions'), icon: ArrowLeftRight, badge: shift.value?.transactions?.length },
   { id: 'sales', label: t('pos.shiftDetail.tabs.sales'), icon: Receipt, badge: shiftSalesTotalCount.value ?? shift.value?.sales?.length },
+  { id: 'accounting', label: t('pos.shiftDetail.tabs.accounting'), icon: BookOpenCheck, badge: journalEntries.value.length },
 ]);
 
 const diffVal = computed(() => {
@@ -379,6 +460,13 @@ const diffClass = computed(() => {
   if (d < -0.001) return 'bg-red-50 text-red-800 border border-red-300 dark:bg-red-950/40 dark:text-red-200';
   return 'bg-zinc-100 text-zinc-800 border border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200';
 });
+
+function entryTypeLabel(subType) {
+  if (subType && te(`pos.shiftDetail.entryTypes.${subType}`)) {
+    return t(`pos.shiftDetail.entryTypes.${subType}`);
+  }
+  return subType || '—';
+}
 
 function txTypeLabel(type) {
   if (type && te(`pos.shiftDetail.txTypes.${type}`)) {

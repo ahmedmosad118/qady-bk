@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\LogOptions;
 
-#[Fillable(['name', 'parent_id', 'stock_input_account_id', 'is_active'])]
+#[Fillable(['name', 'parent_id', 'stock_input_account_id', 'income_account_id', 'is_active'])]
 class ProductCategory extends Model
 {
     use HasFactory, LogsModelActivity;
@@ -24,6 +24,7 @@ class ProductCategory extends Model
         return [
             'parent_id' => 'integer',
             'stock_input_account_id' => 'integer',
+            'income_account_id' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -59,6 +60,14 @@ class ProductCategory extends Model
     public function stockInputAccount(): BelongsTo
     {
         return $this->belongsTo(Account::class, 'stock_input_account_id');
+    }
+
+    /**
+     * The sales income account linked to this category.
+     */
+    public function incomeAccount(): BelongsTo
+    {
+        return $this->belongsTo(Account::class, 'income_account_id');
     }
 
     /**

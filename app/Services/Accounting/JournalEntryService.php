@@ -74,6 +74,7 @@ class JournalEntryService
         array $data,
         Model $source,
         ?User $user = null,
+        string $sourceSubType = '',
     ): JournalEntry {
         $sourceKey = $source->getKey();
 
@@ -84,7 +85,9 @@ class JournalEntryService
         }
 
         $sourceType = $source->getMorphClass();
-        $existing = $this->findBySource($sourceType, $sourceKey);
+        $existing = $sourceSubType === ''
+            ? $this->findBySource($sourceType, $sourceKey)
+            : $this->findBySourceAndSubType($sourceType, $sourceKey, $sourceSubType);
 
         if ($existing !== null) {
             return $this->getDetails($existing);
@@ -96,13 +99,16 @@ class JournalEntryService
                 user: $user,
                 status: JournalEntryStatus::Posted,
                 source: $source,
+                sourceSubType: $sourceSubType,
             );
         } catch (UniqueConstraintViolationException|QueryException $exception) {
             if (! $this->isUniqueConstraintViolation($exception)) {
                 throw $exception;
             }
 
-            $existing = $this->findBySource($sourceType, $sourceKey, lock: true);
+            $existing = $sourceSubType === ''
+                ? $this->findBySource($sourceType, $sourceKey, lock: true)
+                : $this->findBySourceAndSubType($sourceType, $sourceKey, $sourceSubType, lock: true);
 
             if ($existing !== null) {
                 return $this->getDetails($existing);
@@ -122,8 +128,9 @@ class JournalEntryService
         ?User $user = null,
         JournalEntryStatus $status = JournalEntryStatus::Draft,
         ?Model $source = null,
+        string $sourceSubType = '',
     ): JournalEntry {
-        return DB::transaction(function () use ($data, $user, $status, $source): JournalEntry {
+        return DB::transaction(function () use ($data, $user, $status, $source, $sourceSubType): JournalEntry {
             $entryDate = Carbon::parse((string) $data['entry_date'])->toDateString();
             $this->validateAccountingContext(
                 (int) $data['journal_id'],
@@ -155,6 +162,7 @@ class JournalEntryService
                 'description' => isset($data['description']) && $data['description'] !== '' ? (string) $data['description'] : null,
                 'source_type' => $source?->getMorphClass(),
                 'source_id' => $source?->getKey(),
+                'source_sub_type' => $source !== null ? $sourceSubType : '',
                 'status' => $status->value,
                 'created_by' => $user?->id,
                 'posted_by' => $isPosted ? $user?->id : null,
@@ -705,9 +713,19 @@ class JournalEntryService
 
     protected function findBySource(string $sourceType, mixed $sourceId, bool $lock = false): ?JournalEntry
     {
+        return $this->findBySourceAndSubType($sourceType, $sourceId, '', $lock);
+    }
+
+    protected function findBySourceAndSubType(
+        string $sourceType,
+        mixed $sourceId,
+        string $sourceSubType,
+        bool $lock = false
+    ): ?JournalEntry {
         $query = JournalEntry::query()
             ->where('source_type', $sourceType)
-            ->where('source_id', $sourceId);
+            ->where('source_id', $sourceId)
+            ->where('source_sub_type', $sourceSubType);
 
         if ($lock) {
             $query->lockForUpdate();

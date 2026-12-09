@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Pos;
 
+use App\Enums\Accounting\AccountingPeriodStatus;
+use App\Enums\Accounting\FiscalYearStatus;
 use App\Enums\PaymentMethodType;
+use App\Models\Account;
+use App\Models\AccountingPeriod;
+use App\Models\FiscalYear;
+use App\Models\Journal;
 use App\Models\PaymentMethod;
 use App\Models\PosShift;
 use App\Models\PosShiftTransaction;
@@ -12,9 +18,11 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Services\Accounting\AccountingSettingService;
 use App\Services\Pos\PosReturnService;
 use App\Services\Pos\PosSaleService;
 use App\Services\Pos\PosShiftService;
+use Database\Seeders\AccountingSeeder;
 use Database\Seeders\PaymentMethodSeeder;
 use Database\Seeders\WarehouseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,8 +45,43 @@ class PosShiftTest extends TestCase
 
         $this->user = $this->actingAsSuperAdmin();
 
+        $this->seed(AccountingSeeder::class);
         $this->seed(PaymentMethodSeeder::class);
         $this->seed(WarehouseSeeder::class);
+
+        $fiscalYear = FiscalYear::query()->create([
+            'code' => 'FY-TEST',
+            'name' => 'السنة المالية الاختبارية',
+            'start_date' => now()->startOfYear()->toDateString(),
+            'end_date' => now()->endOfYear()->toDateString(),
+            'status' => FiscalYearStatus::Open,
+        ]);
+
+        AccountingPeriod::query()->create([
+            'fiscal_year_id' => $fiscalYear->id,
+            'period_number' => 1,
+            'name' => 'الفترة الاختبارية',
+            'start_date' => now()->startOfYear()->toDateString(),
+            'end_date' => now()->endOfYear()->toDateString(),
+            'status' => AccountingPeriodStatus::Open,
+        ]);
+
+        $salesJournal = Journal::query()->where('code', 'SAL')->firstOrFail();
+        $salesRevenue = Account::query()->where('code', '4101')->firstOrFail();
+        $shortageAccount = Account::query()->where('code', '5210')->firstOrFail();
+        $overageAccount = Account::query()->where('code', '4201')->firstOrFail();
+
+        $cashAccount = Account::query()->where('code', '1101')->firstOrFail();
+        $bankAccount = Account::query()->where('code', '1102')->firstOrFail();
+        PaymentMethod::query()->where('type', PaymentMethodType::CASH)->update(['account_id' => $cashAccount->id]);
+        PaymentMethod::query()->where('type', '!=', PaymentMethodType::CASH)->update(['account_id' => $bankAccount->id]);
+
+        app(AccountingSettingService::class)->updateSettings([
+            'pos_sales_journal_id' => $salesJournal->id,
+            'pos_sales_revenue_account_id' => $salesRevenue->id,
+            'pos_cash_shortage_account_id' => $shortageAccount->id,
+            'pos_cash_overage_account_id' => $overageAccount->id,
+        ]);
 
         $this->shiftService = app(PosShiftService::class);
     }

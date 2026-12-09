@@ -90,6 +90,14 @@ class Account extends Model
     }
 
     /**
+     * Product categories using this account as their income account.
+     */
+    public function incomeProductCategories(): HasMany
+    {
+        return $this->hasMany(ProductCategory::class, 'income_account_id');
+    }
+
+    /**
      * Payments directly referencing this account.
      */
     public function payments(): HasMany

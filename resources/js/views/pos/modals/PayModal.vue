@@ -66,21 +66,9 @@
             </button>
           </div>
 
-          <!-- Amounts row -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- Amount row (single received amount input for all methods) -->
+          <div class="grid grid-cols-1 gap-3" :class="isLineCash(line) ? '' : 'sm:grid-cols-2'">
             <div>
-              <label class="block text-xs font-bold mb-1 text-[var(--muted)]">{{ $t('pos.modals.pay.allocatedAmount') }}</label>
-              <input
-                v-model.number="line.amount"
-                type="number"
-                min="0"
-                step="any"
-                class="w-full h-10 px-3 text-center text-base font-black rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-                @input="onAllocatedInput(line)"
-              />
-            </div>
-
-            <div v-if="isLineCash(line)">
               <label class="block text-xs font-bold mb-1 text-[var(--muted)]">{{ $t('pos.modals.pay.tenderedAmount') }}</label>
               <input
                 :ref="idx === 0 ? setFirstTenderedRef : undefined"
@@ -93,7 +81,7 @@
               />
             </div>
 
-            <div v-else>
+            <div v-if="!isLineCash(line)">
               <label class="block text-xs font-bold mb-1 text-[var(--muted)]">{{ $t('pos.modals.pay.referenceLabel') }}</label>
               <input
                 v-model="line.reference"
@@ -115,7 +103,7 @@
                 class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:bg-[var(--border)] transition cursor-pointer"
                 @click="line.tendered_amount = amt"
               >
-                {{ compMoney(amt, line.amount) === 0 ? $t('pos.modals.pay.exactAmount') : `${formatNumber(amt)} ${$t('common.currency')}` }}
+                {{ compMoney(amt, lineAllocatedAmount(line)) === 0 ? $t('pos.modals.pay.exactAmount') : `${formatNumber(amt)} ${$t('common.currency')}` }}
               </button>
             </div>
 
@@ -203,8 +191,8 @@ import { useI18n } from 'vue-i18n';
 import { X, Banknote, CreditCard, Building2, Printer, Check, Plus, Trash2 } from 'lucide-vue-next';
 import { compMoney, roundMoney } from '../../../utils/decimal.js';
 import {
+  allocatePaymentLinesFromTendered,
   buildNormalizedPaymentLines,
-  computeLineChange,
   computeRemainingAmount,
   computeTotalAllocated,
   isLineTenderedValid,
@@ -260,36 +248,43 @@ function isLineCash(line) {
   return methodById(line.payment_method_id)?.type === 'cash';
 }
 
+const computedLines = computed(() =>
+  allocatePaymentLinesFromTendered(paymentLines.value, props.totalAmount, isLineCash)
+);
+
+function computedLineFor(line) {
+  return computedLines.value.find((l) => l.uid === line.uid) || line;
+}
+
+function lineAllocatedAmount(line) {
+  return roundMoney(computedLineFor(line).amount);
+}
+
 function lineChange(line) {
-  return computeLineChange(line.amount, line.tendered_amount, isLineCash(line));
+  return roundMoney(computedLineFor(line).change_amount);
 }
 
 function lineTenderedValid(line) {
-  return isLineTenderedValid(line.amount, line.tendered_amount, isLineCash(line));
+  const c = computedLineFor(line);
+  return isLineTenderedValid(c.amount, c.tendered_amount, isLineCash(line));
 }
 
 function quickAmountsForLine(line) {
-  const amt = roundMoney(line.amount);
-  const standard = [amt, 100, 200, 500, 1000, 2000];
-  return Array.from(new Set(standard.filter((v) => compMoney(v, amt) >= 0 && v > 0))).slice(0, 5);
-}
-
-function onAllocatedInput(line) {
-  if (!isLineCash(line)) {
-    line.tendered_amount = roundMoney(line.amount);
-  }
+  const amt = lineAllocatedAmount(line);
+  const base = amt > 0 ? amt : roundMoney(props.totalAmount);
+  const standard = [base, 100, 200, 500, 1000, 2000];
+  return Array.from(new Set(standard.filter((v) => compMoney(v, base) >= 0 && v > 0))).slice(0, 5);
 }
 
 function selectLineMethod(line, method) {
   line.payment_method_id = method.id;
-  line.tendered_amount = roundMoney(line.amount);
   if (method.type === 'cash') {
     line.reference = '';
   }
 }
 
 const totalAllocated = computed(() => {
-  return computeTotalAllocated(paymentLines.value);
+  return computeTotalAllocated(computedLines.value);
 });
 
 const remainingAmount = computed(() => {
@@ -301,11 +296,11 @@ const isReconciled = computed(() => {
 });
 
 const canSubmit = computed(() => {
-  if (props.loading || availableMethods.value.length === 0 || paymentLines.value.length === 0) {
+  if (props.loading || availableMethods.value.length === 0 || computedLines.value.length === 0) {
     return false;
   }
   if (!isReconciled.value) return false;
-  return paymentLines.value.every((l) => lineTenderedValid(l));
+  return computedLines.value.every((l) => isLineTenderedValid(l.amount, l.tendered_amount, isLineCash(l)));
 });
 
 function addPaymentLine() {
@@ -317,7 +312,6 @@ function addPaymentLine() {
   paymentLines.value.push({
     uid: ++lineUid,
     payment_method_id: nextMethod.id,
-    amount: rem,
     tendered_amount: rem,
     reference: '',
   });
@@ -335,7 +329,7 @@ function formatNumber(num) {
 function confirmPayment(autoPrint = true) {
   if (!canSubmit.value) return;
 
-  const payments = buildNormalizedPaymentLines(paymentLines.value, isLineCash);
+  const payments = buildNormalizedPaymentLines(computedLines.value, isLineCash);
 
   emit('confirm', {
     payments,
@@ -358,7 +352,6 @@ onMounted(() => {
     paymentLines.value = [{
       uid: ++lineUid,
       payment_method_id: first.id,
-      amount: roundMoney(props.totalAmount),
       tendered_amount: roundMoney(props.totalAmount),
       reference: '',
     }];

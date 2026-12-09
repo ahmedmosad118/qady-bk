@@ -1,4 +1,45 @@
-import { compMoney, roundMoney, subMoney, sumMoney } from './decimal.js';
+import { addMoney, compMoney, roundMoney, subMoney, sumMoney } from './decimal.js';
+
+/**
+ * Derive allocated amount and change for each payment line from a single received (tendered) amount.
+ */
+export function allocatePaymentLinesFromTendered(lines, totalAmount, isCashResolver) {
+  const list = Array.isArray(lines) ? lines : [];
+  const invoiceTotal = roundMoney(totalAmount);
+
+  const nonCashTotal = sumMoney(
+    list
+      .filter((line) => !isCashResolver(line))
+      .map((line) => roundMoney(line?.tendered_amount))
+  );
+
+  let remainingForCash = Math.max(0, subMoney(invoiceTotal, nonCashTotal));
+
+  return list.map((line) => {
+    const isCash = Boolean(isCashResolver(line));
+    const tendered = roundMoney(line?.tendered_amount);
+
+    if (!isCash) {
+      return {
+        ...line,
+        amount: tendered,
+        tendered_amount: tendered,
+        change_amount: 0,
+      };
+    }
+
+    const allocated = compMoney(tendered, remainingForCash) > 0 ? remainingForCash : tendered;
+    const change = Math.max(0, subMoney(tendered, allocated));
+    remainingForCash = Math.max(0, subMoney(remainingForCash, allocated));
+
+    return {
+      ...line,
+      amount: allocated,
+      tendered_amount: tendered,
+      change_amount: change,
+    };
+  });
+}
 
 /**
  * Compute cash change for a payment line using exact base-10 arithmetic.

@@ -24,6 +24,7 @@ use Spatie\Activitylog\LogOptions;
     'description',
     'source_type',
     'source_id',
+    'source_sub_type',
     'status',
     'created_by',
     'posted_by',

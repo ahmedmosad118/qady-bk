@@ -64,6 +64,7 @@ return [
         'delete_linked_to_product_category' => 'لا يمكن حذف حساب مرتبط بفئة منتجات.',
         'product_category_account_cannot_deactivate' => 'لا يمكن تعطيل حساب مرتبط بفئة منتجات.',
         'product_category_account_must_be_current_assets' => 'يجب أن يظل الحساب المرتبط بفئة منتجات من نوع الأصول المتداولة (current_assets).',
+        'product_category_income_account_must_be_income' => 'يجب أن يظل حساب الدخل المرتبط بفئة منتجات من نوع الإيرادات (income).',
         'account_type_inactive' => 'نوع الحساب المحدد غير نشط.',
         'system_account_type_locked' => 'لا يمكن تغيير نوع حساب نظامي.',
         'system_account_code_locked' => 'لا يمكن تغيير كود حساب نظامي.',
@@ -85,6 +86,7 @@ return [
         'journal_entry_missing_for_source' => 'لم يتم العثور على القيد المحاسبي المرتبط بفاتورة المشتريات.',
         'purchase_journal_missing' => 'دفتر يومية المشتريات المحدد غير موجود أو غير نشط أو غير متوافق.',
         'expense_journal_missing' => 'دفتر يومية المصروفات المحدد غير موجود أو غير نشط أو غير متوافق.',
+        'sales_journal_missing' => 'دفتر يومية المبيعات المحدد غير موجود أو غير نشط أو غير متوافق.',
         'expense_account_invalid' => 'الحساب المحدد يجب أن يكون حساب مصروفات نشطًا.',
         'default_purchase_journal_invalid' => 'دفتر اليومية الافتراضي للمشتريات يجب أن يكون دفتر مشتريات نشطًا.',
         'pos_sales_journal_invalid' => 'دفتر يومية مبيعات POS يجب أن يكون دفتر مبيعات نشطًا.',
@@ -203,6 +205,10 @@ return [
             'pos_cash_shortage_account_id' => [
                 'label' => 'حساب عجز النقدية / الدرج',
                 'description' => 'الحساب المحاسبي المخصص لإثبات عجز النقدية عند إغلاق ورديات نقاط البيع (POS).',
+            ],
+            'pos_cash_overage_account_id' => [
+                'label' => 'حساب زيادة النقدية / الدرج',
+                'description' => 'الحساب المحاسبي المخصص لإثبات زيادة النقدية عند إغلاق ورديات نقاط البيع (POS).',
             ],
         ],
     ],

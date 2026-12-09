@@ -28,5 +28,8 @@ return [
     'stock_input_account_not_found' => 'حساب وسيط استلام المخزون المحدد غير موجود.',
     'stock_input_account_inactive' => 'حساب وسيط استلام المخزون المحدد غير نشط.',
     'stock_input_account_invalid_type' => 'يجب أن يكون حساب وسيط استلام المخزون من نوع الأصول المتداولة (current_assets).',
+    'income_account_not_found' => 'حساب الدخل المحدد غير موجود.',
+    'income_account_inactive' => 'حساب الدخل المحدد غير نشط.',
+    'income_account_invalid_type' => 'يجب أن يكون حساب الدخل من نوع الإيرادات (income).',
 
 ];

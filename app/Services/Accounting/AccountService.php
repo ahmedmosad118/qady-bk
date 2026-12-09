@@ -151,11 +151,15 @@ class AccountService
                 ->with('accountClass:id,code,name')
                 ->findOrFail($targetTypeId);
 
-            $linkedToProductCategory = ProductCategory::query()
+            $linkedAsStockInput = ProductCategory::query()
                 ->where('stock_input_account_id', $locked->id)
                 ->exists();
 
-            if ($linkedToProductCategory && ! $targetIsActive) {
+            $linkedAsIncome = ProductCategory::query()
+                ->where('income_account_id', $locked->id)
+                ->exists();
+
+            if (($linkedAsStockInput || $linkedAsIncome) && ! $targetIsActive) {
                 throw ValidationException::withMessages([
                     'is_active' => [(string) __('accounting.errors.product_category_account_cannot_deactivate')],
                 ]);
@@ -178,9 +182,15 @@ class AccountService
                     ]);
                 }
 
-                if ($linkedToProductCategory && $accountType->code !== AccountTypeCode::CurrentAssets->value) {
+                if ($linkedAsStockInput && $accountType->code !== AccountTypeCode::CurrentAssets->value) {
                     throw ValidationException::withMessages([
                         'account_type_id' => [(string) __('accounting.errors.product_category_account_must_be_current_assets')],
+                    ]);
+                }
+
+                if ($linkedAsIncome && $accountType->code !== AccountTypeCode::Income->value) {
+                    throw ValidationException::withMessages([
+                        'account_type_id' => [(string) __('accounting.errors.product_category_income_account_must_be_income')],
                     ]);
                 }
             }
@@ -236,7 +246,10 @@ class AccountService
                 ]);
             }
 
-            if (ProductCategory::query()->where('stock_input_account_id', $locked->id)->exists()) {
+            if (ProductCategory::query()
+                ->where('stock_input_account_id', $locked->id)
+                ->orWhere('income_account_id', $locked->id)
+                ->exists()) {
                 throw ValidationException::withMessages([
                     'account' => [(string) __('accounting.errors.delete_linked_to_product_category')],
                 ]);

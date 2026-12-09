@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\LogOptions;
 
@@ -124,6 +125,14 @@ class PosShift extends Model
     public function returns(): HasMany
     {
         return $this->hasMany(PosReturn::class, 'shift_id');
+    }
+
+    /**
+     * Accounting journal entries generated for this shift.
+     */
+    public function journalEntries(): MorphMany
+    {
+        return $this->morphMany(JournalEntry::class, 'source')->orderBy('id');
     }
 
     protected static function booted(): void

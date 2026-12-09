@@ -28,5 +28,8 @@ return [
     'stock_input_account_not_found' => 'The selected stock input account does not exist.',
     'stock_input_account_inactive' => 'The selected stock input account must be active.',
     'stock_input_account_invalid_type' => 'The stock input account must be of type current_assets.',
+    'income_account_not_found' => 'The selected income account does not exist.',
+    'income_account_inactive' => 'The selected income account must be active.',
+    'income_account_invalid_type' => 'The income account must be of type income.',
 
 ];

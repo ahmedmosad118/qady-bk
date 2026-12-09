@@ -274,6 +274,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/pos/shifts/{pos_shift}/close', [PosShiftController::class, 'close']);
     Route::get('/pos/shifts/{pos_shift}/transactions', [PosShiftController::class, 'transactions']);
     Route::get('/pos/shifts/{pos_shift}/sales', [PosShiftController::class, 'sales']);
+    Route::get('/pos/shifts/{pos_shift}/journal-entries', [PosShiftController::class, 'journalEntries']);
     Route::post('/pos/shifts/{pos_shift}/cash-in', [PosShiftController::class, 'recordCashIn']);
     Route::post('/pos/shifts/{pos_shift}/cash-out', [PosShiftController::class, 'recordCashOut']);
 
