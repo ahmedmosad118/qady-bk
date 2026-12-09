@@ -53,6 +53,9 @@ Route::post('/auth/login', [AuthController::class, 'login'])->middleware('thrott
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
+    Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/auth/profile/avatar', [AuthController::class, 'uploadAvatar']);
+    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:10,1');
 
     // Executive Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index']);

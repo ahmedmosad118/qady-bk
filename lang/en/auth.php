@@ -12,4 +12,8 @@ return [
     'email' => 'Email',
     'cannot_deactivate_self' => 'You cannot deactivate your own account.',
     'cannot_delete_self' => 'You cannot delete your own account.',
+    'profile_updated' => 'Profile updated successfully.',
+    'avatar_updated' => 'Profile photo updated successfully.',
+    'avatar_upload_failed' => 'Failed to upload profile photo.',
+    'password_changed' => 'Password changed successfully.',
 ];

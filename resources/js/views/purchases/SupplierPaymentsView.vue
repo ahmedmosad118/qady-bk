@@ -68,16 +68,15 @@
             <!-- Supplier -->
             <div>
               <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('supplierPayments.supplier') }}</label>
-              <select
+              <SearchableSelect
                 v-model="filters.contact_id"
-                class="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--crimson)]"
+                :fetch-options="fetchSupplierOptions"
+                :paginate="10"
+                :clearable="true"
+                :placeholder="$t('supplierPayments.allSuppliers')"
+                :search-placeholder="$t('supplierPayments.searchSuppliers')"
                 @change="loadPayments(1)"
-              >
-                <option :value="null">{{ $t('supplierPayments.allSuppliers') }}</option>
-                <option v-for="sup in suppliers" :key="sup.id" :value="sup.id">
-                  {{ sup.name }}
-                </option>
-              </select>
+              />
             </div>
 
             <!-- Payment Method & Journal -->
@@ -278,6 +277,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { CheckCircle2, Eye, Pencil, Plus, Trash2, XCircle } from 'lucide-vue-next';
+import SearchableSelect from '../../components/common/SearchableSelect.vue';
 import DataTable from '../../components/ui/DataTable.vue';
 import FilterChip from '../../components/ui/FilterChip.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
@@ -295,12 +295,13 @@ import {
 } from '../../services/supplierPaymentsApi';
 import { useNotificationStore } from '../../stores/notification';
 import { formatDateOnly } from '../../utils/date';
+import { createContactFetcher } from '../../utils/selectFetchers';
 
 const { t, locale } = useI18n();
 const notificationStore = useNotificationStore();
 
+const fetchSupplierOptions = createContactFetcher({ isSupplier: true, isCustomer: false });
 const payments = ref([]);
-const suppliers = ref([]);
 const paymentMethods = ref([]);
 const journals = ref([]);
 
@@ -351,14 +352,12 @@ const statusBadgeClass = (status) => {
 
 const loadLookups = async () => {
   try {
-    const [supRes, pmRes, cashRes, bankRes] = await Promise.all([
-      api.get('/contacts', { params: { is_supplier: 1, is_active: 1, per_page: 100 } }),
+    const [pmRes, cashRes, bankRes] = await Promise.all([
       api.get('/payment-methods'),
       fetchJournals({ type: 'cash', is_active: 1, per_page: 100 }),
       fetchJournals({ type: 'bank', is_active: 1, per_page: 100 }),
     ]);
 
-    suppliers.value = supRes.data?.data ?? [];
     paymentMethods.value = (pmRes.data?.data ?? []).filter((pm) => pm.is_active && pm.account_id);
     journals.value = [...(cashRes.data?.data ?? []), ...(bankRes.data?.data ?? [])];
   } catch {

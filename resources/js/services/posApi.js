@@ -1,4 +1,4 @@
-import api from './api';
+import api from './api.js';
 
 /**
  * Stateless POS API client for sales history, returns, shift summaries, and quick customer creation.

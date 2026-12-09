@@ -339,4 +339,21 @@ describe('POS Store Hardening & Safety Tests', () => {
       assert.equal(count2, count3);
     });
   });
+
+  describe('5. Exact Decimal Rounding (Half-Away-From-Zero)', () => {
+    it('rounds .005 boundaries half-away-from-zero matching backend Decimal::round()', async () => {
+      const { roundMoney, mulRoundMoney, percentageOfMoney } = await import('../../resources/js/utils/decimal.js');
+
+      assert.equal(roundMoney(1.005), 1.01);
+      assert.equal(roundMoney('1.005'), 1.01);
+      assert.equal(mulRoundMoney(10.05, 0.5), 5.03);
+      assert.equal(percentageOfMoney(10.05, 50), 5.03);
+
+      posStore.addToCart({ id: 99, name: 'Precision Book', barcode: '999', selling_price: 10.05, stock_quantity: 10 }, 1);
+      posStore.setInvoiceDiscount('percentage', 50);
+
+      assert.equal(posStore.cartInvoiceDiscountAmount, 5.03);
+      assert.equal(posStore.cartGrandTotal, 5.02);
+    });
+  });
 });

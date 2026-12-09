@@ -11,15 +11,19 @@ const readKey = (key) => {
   return localStorage.getItem(key) ?? sessionStorage.getItem(key);
 };
 
-const authStorage = () =>
-  typeof window !== 'undefined' ? localStorage : sessionStorage;
+const authStorage = () => {
+  if (typeof window === 'undefined') return sessionStorage;
+  if (localStorage.getItem(STORAGE_KEYS.TOKEN)) return localStorage;
+  if (sessionStorage.getItem(STORAGE_KEYS.TOKEN)) return sessionStorage;
+  return localStorage;
+};
 
-const persistSession = (data) => {
-  // Always persist in localStorage to share session seamlessly across tabs and prevent sudden logouts on tab close.
-  const target = localStorage;
+const persistSession = (data, remember = true) => {
+  const target = remember ? localStorage : sessionStorage;
+  const other = remember ? sessionStorage : localStorage;
 
-  // Clean up any stale sessionStorage keys
-  AUTH_STORAGE_KEYS.forEach((key) => sessionStorage.removeItem(key));
+  // Clean up the opposite storage so stale tokens don't shadow the active session.
+  AUTH_STORAGE_KEYS.forEach((key) => other.removeItem(key));
 
   target.setItem(STORAGE_KEYS.TOKEN, data.token);
   target.setItem(STORAGE_KEYS.USER, JSON.stringify(data.user));

@@ -12,4 +12,8 @@ return [
     'email' => 'البريد الإلكتروني',
     'cannot_deactivate_self' => 'لا يمكنك تعطيل حسابك الحالي.',
     'cannot_delete_self' => 'لا يمكنك حذف حسابك الحالي.',
+    'profile_updated' => 'تم تحديث بيانات الملف الشخصي بنجاح.',
+    'avatar_updated' => 'تم تحديث الصورة الشخصية بنجاح.',
+    'avatar_upload_failed' => 'تعذر رفع الصورة الشخصية.',
+    'password_changed' => 'تم تغيير كلمة المرور بنجاح.',
 ];

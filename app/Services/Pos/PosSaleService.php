@@ -39,6 +39,8 @@ use Illuminate\Validation\ValidationException;
  *   - PosSaleQueryService: sales pagination, invoice lookup & detail loading
  *   - PosProductCatalogService: POS product catalog & barcode lookup
  *   - PosDefaultWarehouseResolver: default warehouse resolution
+ *   - PosSaleIdempotencyGuard: client_uuid lookup & payload matching
+ *   - PosSalePaymentResolver: split/single payment validation & normalization
  */
 class PosSaleService
 {
@@ -57,8 +59,6 @@ class PosSaleService
         'inventoryDocuments',
     ];
 
-    protected const PAYMENT_SCALE = 6;
-
     protected const CLIENT_UUID_LOCK_SECONDS = 15;
 
     public function __construct(
@@ -70,6 +70,8 @@ class PosSaleService
         protected InventoryDocumentNumberService $invDocNumberService,
         protected InventoryDocumentWorkflowService $invWorkflowService,
         protected PosShiftService $shiftService,
+        protected PosSaleIdempotencyGuard $idempotencyGuard,
+        protected PosSalePaymentResolver $paymentResolver,
     ) {}
 
     /**
@@ -85,17 +87,16 @@ class PosSaleService
             return $this->executeSaleCreation($data, $user, null);
         }
 
-        // Fast path without locking for already-synced retries.
-        if ($existing = $this->findSaleByClientUuid($clientUuid)) {
-            $this->assertSalePayloadMatches($existing, $data);
+        if ($existing = $this->idempotencyGuard->findByClientUuid($clientUuid)) {
+            $this->idempotencyGuard->assertPayloadMatches($existing, $data);
 
             return $existing;
         }
 
         return Cache::lock('pos_sale_uuid_'.$clientUuid, self::CLIENT_UUID_LOCK_SECONDS)
             ->block(self::CLIENT_UUID_LOCK_SECONDS, function () use ($data, $user, $clientUuid): PosSale {
-                if ($existing = $this->findSaleByClientUuid($clientUuid)) {
-                    $this->assertSalePayloadMatches($existing, $data);
+                if ($existing = $this->idempotencyGuard->findByClientUuid($clientUuid)) {
+                    $this->idempotencyGuard->assertPayloadMatches($existing, $data);
 
                     return $existing;
                 }
@@ -120,7 +121,6 @@ class PosSaleService
 
     /**
      * Enforce POS selling, discount, and price-override permissions against server-side product data.
-     * Uses the already bulk-loaded $products map so zero additional DB queries are executed.
      *
      * @param  array<string, mixed>  $data
      * @param  Collection<int, Product>  $products
@@ -225,23 +225,15 @@ class PosSaleService
     {
         try {
             return DB::transaction(function () use ($data, $user, $clientUuid): PosSale {
-                // Lock the shift row for the whole transaction to serialize expected_cash updates per shift.
                 $shift = $this->lockOpenShift((int) ($data['shift_id'] ?? 0), $user);
-
-                // Resolve customer and default warehouse for stock movements.
                 $customer = $this->resolveCustomer($data['customer_id'] ?? null);
                 $warehouse = $this->warehouseResolver->resolve();
 
-                // Normalize and consolidate items.
                 $lines = $this->calculator->consolidateItems($data['items'] ?? []);
-
-                // Load the products for the sale in one bulk query.
                 $products = $this->loadProducts(array_keys($lines));
 
-                // Verify permissions and price overrides against server-side product prices.
                 $this->authorizeSalePayload($data, $products, $user);
 
-                // Calculate invoice totals and discount allocations.
                 $invoice = $this->calculator->calculate(
                     $lines,
                     $products,
@@ -249,11 +241,9 @@ class PosSaleService
                     $data['invoice_discount_value'] ?? null
                 );
 
-                // Resolve and validate payment allocations against the computed grand total.
-                $paymentSummary = $this->resolveAndValidatePayments($data, $invoice['grand_total']);
+                $paymentSummary = $this->paymentResolver->resolveAndValidate($data, $invoice['grand_total']);
                 $primaryPaymentMethod = $paymentSummary['primary_payment_method'];
 
-                // Insert the sale, items, payments, cash transaction (if applicable), and post the delivery document.
                 $sale = $this->insertSale($shift, $primaryPaymentMethod, $customer, $invoice, $data['notes'] ?? null, $user, $clientUuid);
                 $this->insertSaleItems($sale, $invoice['items']);
                 $this->insertSalePayments($sale, $paymentSummary['payments']);
@@ -268,11 +258,10 @@ class PosSaleService
                 return $this->hydrateSale($sale, $shift, $primaryPaymentMethod, $customer, $user, $products, $document);
             });
         } catch (QueryException $e) {
-            // Lost a race on the client_uuid unique index: return the winner's sale if payload matches.
             if ($clientUuid !== null && str_contains($e->getMessage(), 'client_uuid')) {
-                $existing = $this->findSaleByClientUuid($clientUuid);
+                $existing = $this->idempotencyGuard->findByClientUuid($clientUuid);
                 if ($existing !== null) {
-                    $this->assertSalePayloadMatches($existing, $data);
+                    $this->idempotencyGuard->assertPayloadMatches($existing, $data);
 
                     return $existing;
                 }
@@ -280,211 +269,6 @@ class PosSaleService
 
             throw $e;
         }
-    }
-
-    protected function findSaleByClientUuid(string $clientUuid): ?PosSale
-    {
-        return PosSale::query()
-            ->where('client_uuid', $clientUuid)
-            ->with(self::SALE_RELATIONS)
-            ->first();
-    }
-
-    /**
-     * Ensure a retried client_uuid carries the same logical business payload as the persisted sale.
-     *
-     * @param  array<string, mixed>  $data
-     */
-    protected function assertSalePayloadMatches(PosSale $existing, array $data): void
-    {
-        $incomingCustomerId = isset($data['customer_id']) && $data['customer_id'] !== '' ? (int) $data['customer_id'] : null;
-        $existingCustomerId = $existing->customer_id !== null ? (int) $existing->customer_id : null;
-
-        if (
-            (int) $existing->shift_id !== (int) ($data['shift_id'] ?? 0)
-            || $existingCustomerId !== $incomingCustomerId
-            || trim((string) ($existing->notes ?? '')) !== trim((string) ($data['notes'] ?? ''))
-            || ! $this->discountMatches(
-                $existing->invoice_discount_type,
-                $existing->invoice_discount_value,
-                $existing->invoice_discount_amount,
-                $data['invoice_discount_type'] ?? null,
-                $data['invoice_discount_value'] ?? null
-            )
-            || ! $this->paymentsMatch($existing, $data)
-        ) {
-            $this->throwIdempotencyMismatch();
-        }
-
-        $incomingLines = $this->calculator->consolidateItems(is_array($data['items'] ?? null) ? $data['items'] : []);
-        $existingItems = $existing->items->keyBy('product_id');
-
-        if (count($incomingLines) !== $existingItems->count()) {
-            $this->throwIdempotencyMismatch();
-        }
-
-        foreach ($incomingLines as $productId => $line) {
-            /** @var PosSaleItem|null $existingItem */
-            $existingItem = $existingItems->get($productId);
-            if ($existingItem === null) {
-                $this->throwIdempotencyMismatch();
-            }
-
-            $incomingQty = Decimal::fromNumeric($line['quantity'], Decimal::QUANTITY_SCALE);
-            $existingQty = Decimal::fromNumeric($existingItem->quantity, Decimal::QUANTITY_SCALE);
-            if (Decimal::comp($incomingQty, $existingQty, Decimal::QUANTITY_SCALE) !== 0) {
-                $this->throwIdempotencyMismatch();
-            }
-
-            $rawUnitPrice = $line['unit_price'] ?? null;
-            if ($rawUnitPrice !== null && $rawUnitPrice !== '') {
-                $parsedPrice = Decimal::parse($rawUnitPrice);
-                if ($parsedPrice === null) {
-                    $this->throwIdempotencyMismatch();
-                }
-                $incomingPrice = Decimal::round($parsedPrice, Decimal::MONEY_SCALE);
-                $existingPrice = Decimal::fromNumeric($existingItem->unit_price, Decimal::MONEY_SCALE);
-                if (Decimal::comp($incomingPrice, $existingPrice, Decimal::MONEY_SCALE) !== 0) {
-                    $this->throwIdempotencyMismatch();
-                }
-            } else {
-                $existingPrice = Decimal::fromNumeric($existingItem->unit_price, Decimal::MONEY_SCALE);
-                $existingOrigPrice = Decimal::fromNumeric($existingItem->original_unit_price, Decimal::MONEY_SCALE);
-                if (Decimal::comp($existingPrice, $existingOrigPrice, Decimal::MONEY_SCALE) !== 0) {
-                    $this->throwIdempotencyMismatch();
-                }
-            }
-
-            if (! $this->discountMatches(
-                $existingItem->discount_type,
-                $existingItem->discount_value,
-                $existingItem->discount_amount,
-                $line['discount_type'] ?? null,
-                $line['discount_value'] ?? null
-            )) {
-                $this->throwIdempotencyMismatch();
-            }
-        }
-    }
-
-    protected function discountMatches(
-        ?string $existingType,
-        mixed $existingValue,
-        mixed $existingAmount,
-        mixed $rawIncomingType,
-        mixed $rawIncomingValue
-    ): bool {
-        $incomingVal = Decimal::parse($rawIncomingValue);
-        $incomingHasDiscount = $incomingVal !== null && Decimal::isPositive($incomingVal, Decimal::MONEY_SCALE);
-        $existingHasDiscount = Decimal::isPositive(Decimal::fromNumeric($existingAmount ?? 0, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE);
-
-        if (! $incomingHasDiscount && ! $existingHasDiscount) {
-            return true;
-        }
-
-        if ($incomingHasDiscount !== $existingHasDiscount) {
-            return false;
-        }
-
-        $incomingType = is_string($rawIncomingType) && trim($rawIncomingType) !== '' ? trim($rawIncomingType) : null;
-        if ($existingType !== $incomingType) {
-            return false;
-        }
-
-        $roundedIncoming = Decimal::round((string) $incomingVal, Decimal::MONEY_SCALE);
-        $roundedExisting = Decimal::fromNumeric($existingValue ?? 0, Decimal::MONEY_SCALE);
-
-        return Decimal::comp($roundedIncoming, $roundedExisting, Decimal::MONEY_SCALE) === 0;
-    }
-
-    /**
-     * Compare normalized incoming payment lines (or legacy single payment_method_id) against persisted payments.
-     *
-     * @param  array<string, mixed>  $data
-     */
-    protected function paymentsMatch(PosSale $existing, array $data): bool
-    {
-        $existingPayments = $existing->payments;
-
-        if (is_array($data['payments'] ?? null) && $data['payments'] !== []) {
-            $incomingRaw = $data['payments'];
-        } elseif (! empty($data['payment_method_id'])) {
-            $incomingRaw = [[
-                'payment_method_id' => (int) $data['payment_method_id'],
-                'amount' => $existing->grand_total,
-                'tendered_amount' => $existing->grand_total,
-                'change_amount' => '0.000000',
-                'reference' => null,
-            ]];
-        } else {
-            return false;
-        }
-
-        if (count($incomingRaw) !== $existingPayments->count()) {
-            return false;
-        }
-
-        $normalizeRow = static function (int $methodId, string $amount, string $tendered, string $change, ?string $ref): string {
-            return implode('|', [
-                $methodId,
-                Decimal::fromNumeric($amount, self::PAYMENT_SCALE),
-                Decimal::fromNumeric($tendered, self::PAYMENT_SCALE),
-                Decimal::fromNumeric($change, self::PAYMENT_SCALE),
-                trim((string) ($ref ?? '')),
-            ]);
-        };
-
-        $incomingNormalized = [];
-        foreach ($incomingRaw as $raw) {
-            if (! is_array($raw)) {
-                return false;
-            }
-            $methodId = (int) ($raw['payment_method_id'] ?? 0);
-            $parsedAmt = Decimal::parse($raw['amount'] ?? null);
-            if ($methodId <= 0 || $parsedAmt === null) {
-                return false;
-            }
-            $amt = Decimal::round($parsedAmt, self::PAYMENT_SCALE);
-            $parsedTendered = isset($raw['tendered_amount']) && $raw['tendered_amount'] !== ''
-                ? Decimal::parse($raw['tendered_amount'])
-                : $amt;
-            if ($parsedTendered === null) {
-                return false;
-            }
-            $tendered = Decimal::round($parsedTendered, self::PAYMENT_SCALE);
-
-            $parsedChange = isset($raw['change_amount']) && $raw['change_amount'] !== ''
-                ? Decimal::parse($raw['change_amount'])
-                : Decimal::max('0.000000', Decimal::sub($tendered, $amt, self::PAYMENT_SCALE), self::PAYMENT_SCALE);
-            if ($parsedChange === null) {
-                return false;
-            }
-            $change = Decimal::round($parsedChange, self::PAYMENT_SCALE);
-
-            $incomingNormalized[] = $normalizeRow($methodId, $amt, $tendered, $change, $raw['reference'] ?? null);
-        }
-
-        $existingNormalized = $existingPayments
-            ->map(static fn (PaymentSalesPayment $p): string => $normalizeRow(
-                (int) $p->payment_method_id,
-                (string) $p->amount,
-                (string) $p->tendered_amount,
-                (string) $p->change_amount,
-                $p->reference
-            ))
-            ->all();
-
-        sort($incomingNormalized);
-        sort($existingNormalized);
-
-        return $incomingNormalized === $existingNormalized;
-    }
-
-    protected function throwIdempotencyMismatch(): never
-    {
-        throw ValidationException::withMessages([
-            'client_uuid' => [__('pos.errors.idempotency_payload_mismatch')],
-        ]);
     }
 
     /**
@@ -508,177 +292,6 @@ class PosSaleService
         }
 
         return $shift;
-    }
-
-    /**
-     * Validate and normalize one or multiple payment allocations against the sale grand total.
-     *
-     * @param  array<string, mixed>  $data
-     * @return array{
-     *     payments: list<array<string, mixed>>,
-     *     primary_payment_method: PaymentMethod,
-     *     cash_allocated_total: string
-     * }
-     */
-    protected function resolveAndValidatePayments(array $data, string $grandTotal): array
-    {
-        $rawPayments = $data['payments'] ?? null;
-        $isLegacyFallback = ! is_array($rawPayments) || $rawPayments === [];
-        $errorKey = $isLegacyFallback ? 'payment_method_id' : 'payments';
-
-        if ($isLegacyFallback) {
-            $fallbackMethodId = (int) ($data['payment_method_id'] ?? 0);
-            if ($fallbackMethodId <= 0) {
-                throw ValidationException::withMessages([
-                    $errorKey => [__('pos.errors.payments_required')],
-                ]);
-            }
-
-            $rawPayments = [[
-                'payment_method_id' => $fallbackMethodId,
-                'amount' => $grandTotal,
-                'tendered_amount' => $grandTotal,
-                'change_amount' => '0.000000',
-                'reference' => null,
-            ]];
-        }
-
-        $methodIds = array_values(array_unique(array_map(
-            static fn (mixed $p): int => is_array($p) ? (int) ($p['payment_method_id'] ?? 0) : 0,
-            $rawPayments
-        )));
-
-        $methods = PaymentMethod::query()
-            ->whereIn('id', $methodIds)
-            ->get()
-            ->keyBy('id');
-
-        $normalizedPayments = [];
-        $totalAllocated = Decimal::fromNumeric(0, self::PAYMENT_SCALE);
-        $cashAllocatedTotal = Decimal::fromNumeric(0, self::PAYMENT_SCALE);
-        $primaryMethod = null;
-
-        foreach ($rawPayments as $raw) {
-            if (! is_array($raw)) {
-                throw ValidationException::withMessages([
-                    'payments' => [__('pos.errors.payments_required')],
-                ]);
-            }
-
-            $methodId = (int) ($raw['payment_method_id'] ?? 0);
-            /** @var PaymentMethod|null $method */
-            $method = $methods->get($methodId);
-
-            if ($method === null) {
-                throw ValidationException::withMessages([
-                    $errorKey => [__('pos.errors.payment_method_not_found')],
-                ]);
-            }
-
-            if (! $method->is_active) {
-                throw ValidationException::withMessages([
-                    $errorKey => [__('pos.errors.payment_method_inactive')],
-                ]);
-            }
-
-            $primaryMethod ??= $method;
-
-            $parsedAmount = Decimal::parse($raw['amount'] ?? null);
-            $amount = $parsedAmount !== null ? Decimal::round($parsedAmount, self::PAYMENT_SCALE) : null;
-            if ($amount === null || ! Decimal::isPositive($amount, self::PAYMENT_SCALE)) {
-                throw ValidationException::withMessages([
-                    'payments' => [__('pos.errors.invalid_payment_amount')],
-                ]);
-            }
-
-            $rawTendered = $raw['tendered_amount'] ?? null;
-            if ($rawTendered === null || $rawTendered === '') {
-                $tendered = $amount;
-            } else {
-                $parsedTendered = Decimal::parse($rawTendered);
-                if ($parsedTendered === null || Decimal::isNegative($parsedTendered, self::PAYMENT_SCALE)) {
-                    throw ValidationException::withMessages([
-                        'payments' => [__('pos.errors.invalid_tendered_amount')],
-                    ]);
-                }
-                $tendered = Decimal::round($parsedTendered, self::PAYMENT_SCALE);
-            }
-
-            $rawChange = $raw['change_amount'] ?? null;
-            if ($method->isCash()) {
-                if (Decimal::comp($tendered, $amount, self::PAYMENT_SCALE) < 0) {
-                    throw ValidationException::withMessages([
-                        'payments' => [__('pos.errors.cash_tendered_less_than_amount')],
-                    ]);
-                }
-
-                $expectedChange = Decimal::sub($tendered, $amount, self::PAYMENT_SCALE);
-                if ($rawChange !== null && $rawChange !== '') {
-                    $parsedChange = Decimal::parse($rawChange);
-                    if ($parsedChange === null || Decimal::comp(Decimal::round($parsedChange, self::PAYMENT_SCALE), $expectedChange, self::PAYMENT_SCALE) !== 0) {
-                        throw ValidationException::withMessages([
-                            'payments' => [__('pos.errors.invalid_change_amount')],
-                        ]);
-                    }
-                }
-
-                $change = $expectedChange;
-                $cashAllocatedTotal = Decimal::add($cashAllocatedTotal, $amount, self::PAYMENT_SCALE);
-            } else {
-                if (Decimal::comp($tendered, $amount, self::PAYMENT_SCALE) !== 0) {
-                    throw ValidationException::withMessages([
-                        'payments' => [__('pos.errors.non_cash_tendered_mismatch')],
-                    ]);
-                }
-
-                if ($rawChange !== null && $rawChange !== '') {
-                    $parsedChange = Decimal::parse($rawChange);
-                    if ($parsedChange === null || Decimal::comp(Decimal::round($parsedChange, self::PAYMENT_SCALE), '0.000000', self::PAYMENT_SCALE) !== 0) {
-                        throw ValidationException::withMessages([
-                            'payments' => [__('pos.errors.non_cash_tendered_mismatch')],
-                        ]);
-                    }
-                }
-
-                $change = '0.000000';
-            }
-
-            $totalAllocated = Decimal::add($totalAllocated, $amount, self::PAYMENT_SCALE);
-
-            $ref = isset($raw['reference']) ? trim((string) $raw['reference']) : null;
-            $normalizedPayments[] = [
-                'payment_method_id' => $method->id,
-                'amount' => $amount,
-                'tendered_amount' => $tendered,
-                'change_amount' => $change,
-                'reference' => $ref !== '' ? $ref : null,
-            ];
-        }
-
-        $expectedTotal = Decimal::fromNumeric($grandTotal, self::PAYMENT_SCALE);
-        $diff = Decimal::comp($totalAllocated, $expectedTotal, self::PAYMENT_SCALE);
-        if ($diff < 0) {
-            throw ValidationException::withMessages([
-                'payments' => [__('pos.errors.payment_total_underpaid', [
-                    'paid' => Decimal::round($totalAllocated, Decimal::MONEY_SCALE),
-                    'total' => Decimal::round($expectedTotal, Decimal::MONEY_SCALE),
-                ])],
-            ]);
-        }
-        if ($diff > 0) {
-            throw ValidationException::withMessages([
-                'payments' => [__('pos.errors.payment_total_overpaid', [
-                    'paid' => Decimal::round($totalAllocated, Decimal::MONEY_SCALE),
-                    'total' => Decimal::round($expectedTotal, Decimal::MONEY_SCALE),
-                ])],
-            ]);
-        }
-
-        return [
-            'payments' => $normalizedPayments,
-            'primary_payment_method' => $primaryMethod,
-            'cash_allocated_total' => $cashAllocatedTotal,
-        ];
     }
 
     /**
@@ -836,7 +449,6 @@ class PosSaleService
 
     /**
      * Attach response relations from models already in memory instead of re-querying them.
-     * Only sale items need a query (their ids come from the bulk insert).
      *
      * @param  Collection<int, Product>  $products
      */

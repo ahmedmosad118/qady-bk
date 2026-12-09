@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Permission\Traits\HasRoles;
@@ -77,6 +78,10 @@ class User extends Authenticatable
 
     public function getAvatarUrlAttribute(): string
     {
+        if (! empty($this->avatar_path)) {
+            return Storage::disk('public')->url($this->avatar_path);
+        }
+
         return 'https://ui-avatars.com/api/?background=00C896&color=fff&name='.urlencode($this->name);
     }
 

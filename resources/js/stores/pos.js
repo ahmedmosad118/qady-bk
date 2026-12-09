@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import api from '../services/api.js';
 import posApi from '../services/posApi.js';
 import { extractApiError } from '../utils/apiError.js';
+import { mulRoundMoney, percentageOfMoney, roundMoney, subMoney } from '../utils/decimal.js';
 import i18n from '../i18n/index.js';
 import { useAuthStore } from './auth.js';
 import { useNotificationStore } from './notification.js';
@@ -118,16 +119,16 @@ export const usePosStore = defineStore('pos', {
 
       if (type === 'percentage') {
         const pct = Math.min(100, Math.max(0, val));
-        return Math.round((sumLines * (pct / 100)) * 100) / 100;
+        return percentageOfMoney(sumLines, pct);
       }
 
-      return Math.min(sumLines, Math.round(val * 100) / 100);
+      return Math.min(sumLines, roundMoney(val));
     },
 
     cartGrandTotal: (state) => {
       const sumLines = Object.values(state.cart.items).reduce((acc, item) => acc + Number(item.total || 0), 0);
       const invDisc = state.cartInvoiceDiscountAmount;
-      return Math.max(0, Math.round((sumLines - invDisc) * 100) / 100);
+      return Math.max(0, subMoney(sumLines, invDisc));
     },
 
     heldCount: (state) => state.heldSales.length,
@@ -249,10 +250,14 @@ export const usePosStore = defineStore('pos', {
       }
     },
 
-    async fetchCustomers() {
+    async fetchCustomers(search = '') {
       this.loadingCustomers = true;
       try {
-        const resp = await api.get('/contacts', { params: { is_customer: 1, per_page: 100 } });
+        const params = { is_customer: 1, is_active: 1, per_page: 25 };
+        if (search && String(search).trim() !== '') {
+          params.search = String(search).trim();
+        }
+        const resp = await api.get('/contacts', { params });
         this.customers = resp.data.data || [];
       } catch (err) {
         console.warn('Failed to load customers:', err);
@@ -513,7 +518,7 @@ export const usePosStore = defineStore('pos', {
 
       const qty = Number(item.quantity || 0);
       const price = Number(item.unit_price || 0);
-      const subtotal = Math.round((qty * price) * 100) / 100;
+      const subtotal = mulRoundMoney(qty, price);
       item.subtotal = subtotal;
 
       let discAmt = 0;
@@ -521,14 +526,14 @@ export const usePosStore = defineStore('pos', {
       if (dVal > 0 && item.discount_type) {
         if (item.discount_type === 'percentage') {
           const pct = Math.min(100, Math.max(0, dVal));
-          discAmt = Math.round((subtotal * (pct / 100)) * 100) / 100;
+          discAmt = percentageOfMoney(subtotal, pct);
         } else {
-          discAmt = Math.min(subtotal, Math.round(dVal * 100) / 100);
+          discAmt = Math.min(subtotal, roundMoney(dVal));
         }
       }
 
       item.discount_amount = discAmt;
-      item.total = Math.max(0, Math.round((subtotal - discAmt) * 100) / 100);
+      item.total = Math.max(0, subMoney(subtotal, discAmt));
     },
 
     /**
