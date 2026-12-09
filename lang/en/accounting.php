@@ -87,6 +87,7 @@ return [
         'expense_journal_missing' => 'The selected expense journal does not exist, is inactive, or is not an expense journal.',
         'expense_account_invalid' => 'Selected account must be an active expense account.',
         'default_purchase_journal_invalid' => 'The default purchase journal must be an active purchase journal.',
+        'pos_sales_journal_invalid' => 'The POS sales journal must be an active sales journal.',
         'no_open_fiscal_year_for_date' => 'No open fiscal year covers the invoice date.',
         'no_open_period_for_date' => 'No open accounting period covers the invoice date.',
         'payment_method_account_required' => 'A compatible account is required for the payment method.',
@@ -194,6 +195,14 @@ return [
             'additional_expenses_account_id' => [
                 'label' => 'Purchase Additional Expenses Account',
                 'description' => 'Expense account charged for purchase invoice additional expenses when separate expense treatment is selected.',
+            ],
+            'pos_sales_revenue_account_id' => [
+                'label' => 'POS Sales Revenue Account',
+                'description' => 'Income account used to record Point of Sale (POS) sales revenue.',
+            ],
+            'pos_cash_shortage_account_id' => [
+                'label' => 'POS Cash Shortage Account',
+                'description' => 'Expense account used to record cash drawer shortages in POS shifts.',
             ],
         ],
     ],

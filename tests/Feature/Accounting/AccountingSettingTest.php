@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature\Accounting;
 
 use App\Enums\Accounting\AccountTypeCode;
+use App\Enums\Accounting\JournalType;
 use App\Models\Account;
 use App\Models\AccountType;
+use App\Models\Journal;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Accounting\AccountingSettingRegistry;
@@ -227,5 +229,256 @@ class AccountingSettingTest extends TestCase
 
         $this->getJson('/api/settings/accounting')->assertForbidden();
         $this->putJson('/api/settings/accounting', ['settings' => ['accounts_receivable' => null]])->assertForbidden();
+
+        $viewOnlyUser = User::factory()->create();
+        $viewOnlyUser->givePermissionTo('accounting.settings.view');
+
+        $this->actingAs($viewOnlyUser)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_journal_id' => null,
+                    'pos_sales_revenue_account_id' => null,
+                    'pos_cash_shortage_account_id' => null,
+                ],
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_pos_settings_and_compatible_options_are_loaded_correctly(): void
+    {
+        $incomeType = AccountType::query()->where('code', AccountTypeCode::Income->value)->firstOrFail();
+        $otherIncomeType = AccountType::query()->where('code', AccountTypeCode::OtherIncome->value)->firstOrFail();
+        $expensesType = AccountType::query()->where('code', AccountTypeCode::Expenses->value)->firstOrFail();
+        $costOfRevenueType = AccountType::query()->where('code', AccountTypeCode::CostOfRevenue->value)->firstOrFail();
+
+        $inactiveIncome = Account::query()->create([
+            'account_type_id' => $incomeType->id,
+            'code' => '4199',
+            'name' => 'إيراد معطل',
+            'is_active' => false,
+        ]);
+
+        $inactiveExpense = Account::query()->create([
+            'account_type_id' => $expensesType->id,
+            'code' => '5299',
+            'name' => 'مصروف معطل',
+            'is_active' => false,
+        ]);
+
+        $inactiveSalesJournal = Journal::query()->create([
+            'code' => 'SAL-OFF',
+            'name' => 'دفتر مبيعات معطل',
+            'type' => JournalType::Sales,
+            'is_active' => false,
+        ]);
+
+        $activeSalesJournal = Journal::query()->where('code', 'SAL')->firstOrFail();
+        $purchaseJournal = Journal::query()->where('code', 'PUR')->firstOrFail();
+        $salesRevenueAccount = Account::query()->where('code', '4101')->firstOrFail();
+        $otherIncomeAccount = Account::query()->where('account_type_id', $otherIncomeType->id)->firstOrFail();
+        $operatingExpensesAccount = Account::query()->where('code', '5210')->firstOrFail();
+        $cogsAccount = Account::query()->where('account_type_id', $costOfRevenueType->id)->firstOrFail();
+
+        $res = $this->actingAs($this->user)
+            ->getJson('/api/settings/accounting')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.pos_sales_journal_id', null);
+
+        $posItems = collect($res->json('data.pos_items'))->keyBy('key');
+        $this->assertSame([
+            'pos_sales_revenue_account_id',
+            'pos_cash_shortage_account_id',
+        ], $posItems->keys()->all());
+        $this->assertNull($posItems->get('pos_sales_revenue_account_id')['account_id']);
+        $this->assertNull($posItems->get('pos_cash_shortage_account_id')['account_id']);
+        $this->assertFalse($posItems->get('pos_sales_revenue_account_id')['required']);
+        $this->assertFalse($posItems->get('pos_cash_shortage_account_id')['required']);
+
+        $salesJournalIds = collect($res->json('data.sales_journals'))->pluck('id')->all();
+        $this->assertContains($activeSalesJournal->id, $salesJournalIds);
+        $this->assertNotContains($inactiveSalesJournal->id, $salesJournalIds);
+        $this->assertNotContains($purchaseJournal->id, $salesJournalIds);
+
+        $revenueCompatibleIds = collect($res->json('data.compatible_accounts.pos_sales_revenue_account_id'))->pluck('id')->all();
+        $this->assertContains($salesRevenueAccount->id, $revenueCompatibleIds);
+        $this->assertNotContains($inactiveIncome->id, $revenueCompatibleIds);
+        $this->assertNotContains($otherIncomeAccount->id, $revenueCompatibleIds);
+        $this->assertNotContains($operatingExpensesAccount->id, $revenueCompatibleIds);
+
+        $shortageCompatibleIds = collect($res->json('data.compatible_accounts.pos_cash_shortage_account_id'))->pluck('id')->all();
+        $this->assertContains($operatingExpensesAccount->id, $shortageCompatibleIds);
+        $this->assertNotContains($inactiveExpense->id, $shortageCompatibleIds);
+        $this->assertNotContains($cogsAccount->id, $shortageCompatibleIds);
+        $this->assertNotContains($salesRevenueAccount->id, $shortageCompatibleIds);
+    }
+
+    public function test_can_save_load_and_clear_pos_settings_without_affecting_other_settings(): void
+    {
+        $salesJournal = Journal::query()->where('code', 'SAL')->firstOrFail();
+        $purchaseJournal = Journal::query()->where('code', 'PUR')->firstOrFail();
+        $receivable = Account::query()->where('code', '1201')->firstOrFail();
+        $salesRevenue = Account::query()->where('code', '4101')->firstOrFail();
+        $shortageExpense = Account::query()->where('code', '5210')->firstOrFail();
+
+        // Seed existing general accounting settings
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'accounts_receivable' => $receivable->id,
+                    'default_purchase_journal_id' => $purchaseJournal->id,
+                ],
+            ])
+            ->assertOk();
+
+        // Save POS settings
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_journal_id' => $salesJournal->id,
+                    'pos_sales_revenue_account_id' => $salesRevenue->id,
+                    'pos_cash_shortage_account_id' => $shortageExpense->id,
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.pos_sales_journal_id', $salesJournal->id)
+            ->assertJsonPath('data.data.pos_sales_journal_id', $salesJournal->id)
+            ->assertJsonPath('data.data.pos_sales_revenue_account_id', $salesRevenue->id)
+            ->assertJsonPath('data.data.pos_cash_shortage_account_id', $shortageExpense->id)
+            ->assertJsonPath('data.data.accounts_receivable', $receivable->id)
+            ->assertJsonPath('data.data.default_purchase_journal_id', $purchaseJournal->id);
+
+        // Reload via GET
+        $reload = $this->actingAs($this->user)
+            ->getJson('/api/settings/accounting')
+            ->assertOk()
+            ->assertJsonPath('data.pos_sales_journal_id', $salesJournal->id)
+            ->assertJsonPath('data.data.accounts_receivable', $receivable->id);
+
+        $posItems = collect($reload->json('data.pos_items'))->keyBy('key');
+        $this->assertSame($salesRevenue->id, $posItems->get('pos_sales_revenue_account_id')['account_id']);
+        $this->assertSame($shortageExpense->id, $posItems->get('pos_cash_shortage_account_id')['account_id']);
+
+        // Clear POS settings back to null
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_journal_id' => null,
+                    'pos_sales_revenue_account_id' => null,
+                    'pos_cash_shortage_account_id' => null,
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.pos_sales_journal_id', null)
+            ->assertJsonPath('data.data.pos_sales_journal_id', null)
+            ->assertJsonPath('data.data.pos_sales_revenue_account_id', null)
+            ->assertJsonPath('data.data.pos_cash_shortage_account_id', null)
+            ->assertJsonPath('data.data.accounts_receivable', $receivable->id)
+            ->assertJsonPath('data.data.default_purchase_journal_id', $purchaseJournal->id);
+    }
+
+    public function test_rejects_invalid_inactive_or_wrong_type_pos_settings(): void
+    {
+        $incomeType = AccountType::query()->where('code', AccountTypeCode::Income->value)->firstOrFail();
+        $otherIncomeType = AccountType::query()->where('code', AccountTypeCode::OtherIncome->value)->firstOrFail();
+        $expensesType = AccountType::query()->where('code', AccountTypeCode::Expenses->value)->firstOrFail();
+        $costOfRevenueType = AccountType::query()->where('code', AccountTypeCode::CostOfRevenue->value)->firstOrFail();
+
+        $inactiveIncome = Account::query()->create([
+            'account_type_id' => $incomeType->id,
+            'code' => '4199',
+            'name' => 'إيراد معطل',
+            'is_active' => false,
+        ]);
+
+        $inactiveExpense = Account::query()->create([
+            'account_type_id' => $expensesType->id,
+            'code' => '5299',
+            'name' => 'مصروف معطل',
+            'is_active' => false,
+        ]);
+
+        $inactiveSalesJournal = Journal::query()->create([
+            'code' => 'SAL-OFF',
+            'name' => 'دفتر مبيعات معطل',
+            'type' => JournalType::Sales,
+            'is_active' => false,
+        ]);
+
+        $purchaseJournal = Journal::query()->where('code', 'PUR')->firstOrFail();
+        $cashJournal = Journal::query()->where('code', 'CSH')->firstOrFail();
+        $salesRevenue = Account::query()->where('code', '4101')->firstOrFail();
+        $otherIncome = Account::query()->where('account_type_id', $otherIncomeType->id)->firstOrFail();
+        $operatingExpense = Account::query()->where('code', '5210')->firstOrFail();
+        $cogsAccount = Account::query()->where('account_type_id', $costOfRevenueType->id)->firstOrFail();
+
+        // Non-existent IDs
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_journal_id' => 999999,
+                    'pos_sales_revenue_account_id' => 999999,
+                    'pos_cash_shortage_account_id' => 999999,
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'settings.pos_sales_journal_id',
+                'settings.pos_sales_revenue_account_id',
+                'settings.pos_cash_shortage_account_id',
+            ]);
+
+        // Inactive records
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_journal_id' => $inactiveSalesJournal->id,
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['settings.pos_sales_journal_id']);
+
+        $this->actingAs($this->user)
+            ->putJson('/api/settings/accounting', [
+                'settings' => [
+                    'pos_sales_revenue_account_id' => $inactiveIncome->id,
+                    'pos_cash_shortage_account_id' => $inactiveExpense->id,
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'settings.pos_sales_revenue_account_id',
+                'settings.pos_cash_shortage_account_id',
+            ]);
+
+        // Wrong journal types
+        foreach ([$purchaseJournal->id, $cashJournal->id] as $wrongJournalId) {
+            $this->actingAs($this->user)
+                ->putJson('/api/settings/accounting', [
+                    'settings' => ['pos_sales_journal_id' => $wrongJournalId],
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['settings.pos_sales_journal_id']);
+        }
+
+        // Wrong account types for revenue (expenses, other_income)
+        foreach ([$operatingExpense->id, $otherIncome->id] as $wrongRevenueId) {
+            $this->actingAs($this->user)
+                ->putJson('/api/settings/accounting', [
+                    'settings' => ['pos_sales_revenue_account_id' => $wrongRevenueId],
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['settings.pos_sales_revenue_account_id']);
+        }
+
+        // Wrong account types for cash shortage (income, cost_of_revenue)
+        foreach ([$salesRevenue->id, $cogsAccount->id] as $wrongShortageId) {
+            $this->actingAs($this->user)
+                ->putJson('/api/settings/accounting', [
+                    'settings' => ['pos_cash_shortage_account_id' => $wrongShortageId],
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['settings.pos_cash_shortage_account_id']);
+        }
     }
 }

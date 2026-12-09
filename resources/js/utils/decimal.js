@@ -95,3 +95,35 @@ export function percentageOfMoney(amount, percentage, scale = 2) {
   const rounded = roundScaledBigInt(product, pa.scale + pp.scale + 2, scale);
   return Number(rounded) / (10 ** scale);
 }
+
+export function sumMoney(values, scale = 2) {
+  const parts = [];
+  let maxScale = scale;
+
+  for (const val of values) {
+    const p = parseDecimalParts(val);
+    if (p.scale > maxScale) {
+      maxScale = p.scale;
+    }
+    parts.push(p);
+  }
+
+  let total = 0n;
+  for (const p of parts) {
+    total += p.sign * BigInt(p.digits) * (10n ** BigInt(maxScale - p.scale));
+  }
+
+  const rounded = roundScaledBigInt(total, maxScale, scale);
+  return Number(rounded) / (10 ** scale);
+}
+
+export function compMoney(a, b, scale = 2) {
+  const pa = parseDecimalParts(a);
+  const pb = parseDecimalParts(b);
+  const ia = roundScaledBigInt(pa.sign * BigInt(pa.digits), pa.scale, scale);
+  const ib = roundScaledBigInt(pb.sign * BigInt(pb.digits), pb.scale, scale);
+
+  if (ia < ib) return -1;
+  if (ia > ib) return 1;
+  return 0;
+}

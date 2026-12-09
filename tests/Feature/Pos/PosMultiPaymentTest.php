@@ -324,21 +324,10 @@ class PosMultiPaymentTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        // Re-run migration backfill logic directly to verify legacy row migration
+        // Roll back payment_sales_payment, insert a legacy pos_sales row, then run the real migration up()
         $migration = require database_path('migrations/2026_12_01_000002_create_payment_sales_payment_table.php');
-        DB::table('payment_sales_payment')->where('pos_sale_id', $legacySaleId)->delete();
-        // Execute backfill query equivalent to migration
-        $sale = DB::table('pos_sales')->where('id', $legacySaleId)->first();
-        DB::table('payment_sales_payment')->insert([
-            'pos_sale_id' => $sale->id,
-            'payment_method_id' => $sale->payment_method_id,
-            'amount' => $sale->grand_total,
-            'tendered_amount' => $sale->grand_total,
-            'change_amount' => '0.000000',
-            'reference' => null,
-            'created_at' => $sale->sold_at,
-            'updated_at' => $sale->updated_at,
-        ]);
+        $migration->down();
+        $migration->up();
 
         $this->assertDatabaseHas('payment_sales_payment', [
             'pos_sale_id' => $legacySaleId,
@@ -347,6 +336,6 @@ class PosMultiPaymentTest extends TestCase
             'tendered_amount' => '250.00',
             'change_amount' => '0.000000',
         ]);
-        $this->assertNotNull($migration);
+        $this->assertSame(1, DB::table('payment_sales_payment')->where('pos_sale_id', $legacySaleId)->count());
     }
 }

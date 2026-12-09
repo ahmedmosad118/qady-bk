@@ -59,11 +59,66 @@ class AccountingSettingRegistry
     }
 
     /**
+     * Return POS-specific accounting setting definitions keyed by setting key.
+     *
+     * @return array<string, array{
+     *     key: string,
+     *     account_type: AccountTypeCode,
+     *     required: bool
+     * }>
+     */
+    public static function posDefinitions(): array
+    {
+        return [
+            'pos_sales_revenue_account_id' => [
+                'key' => 'pos_sales_revenue_account_id',
+                'account_type' => AccountTypeCode::Income,
+                'required' => false,
+            ],
+            'pos_cash_shortage_account_id' => [
+                'key' => 'pos_cash_shortage_account_id',
+                'account_type' => AccountTypeCode::Expenses,
+                'required' => false,
+            ],
+        ];
+    }
+
+    /**
+     * Return all account-based setting definitions (general + POS).
+     *
+     * @return array<string, array{
+     *     key: string,
+     *     account_type: AccountTypeCode,
+     *     required: bool
+     * }>
+     */
+    public static function allAccountDefinitions(): array
+    {
+        return array_merge(self::definitions(), self::posDefinitions());
+    }
+
+    /**
      * @return array<int, string>
      */
     public static function keys(): array
     {
         return array_keys(self::definitions());
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function posAccountKeys(): array
+    {
+        return array_keys(self::posDefinitions());
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function allAccountKeys(): array
+    {
+        return array_keys(self::allAccountDefinitions());
     }
 
     /**

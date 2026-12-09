@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\Accounting;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Accounting\UpdateAccountingSettingRequest;
+use App\Models\Setting;
 use App\Services\Accounting\AccountingSettingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -39,16 +40,7 @@ class AccountingSettingController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'data' => [
-                'id' => $setting->id,
-                'type' => $setting->type,
-                'data' => $setting->data,
-                'expenses_treatment' => $this->accountingSettingService->resolveExpensesTreatment()->value,
-                'default_purchase_journal_id' => $this->accountingSettingService->resolveDefaultPurchaseJournalId(),
-                'purchase_journals' => $this->accountingSettingService->getPurchaseJournals(),
-                'items' => $this->accountingSettingService->getStructuredSettings(),
-                'compatible_accounts' => $this->accountingSettingService->getCompatibleAccountsByKey(),
-            ],
+            'data' => $this->formatSettingsPayload($setting),
         ]);
     }
 
@@ -63,16 +55,27 @@ class AccountingSettingController extends Controller implements HasMiddleware
         return response()->json([
             'success' => true,
             'message' => __('accounting.messages.settings_updated'),
-            'data' => [
-                'id' => $setting->id,
-                'type' => $setting->type,
-                'data' => $setting->data,
-                'expenses_treatment' => $this->accountingSettingService->resolveExpensesTreatment()->value,
-                'default_purchase_journal_id' => $this->accountingSettingService->resolveDefaultPurchaseJournalId(),
-                'purchase_journals' => $this->accountingSettingService->getPurchaseJournals(),
-                'items' => $this->accountingSettingService->getStructuredSettings(),
-                'compatible_accounts' => $this->accountingSettingService->getCompatibleAccountsByKey(),
-            ],
+            'data' => $this->formatSettingsPayload($setting),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatSettingsPayload(Setting $setting): array
+    {
+        return [
+            'id' => $setting->id,
+            'type' => $setting->type,
+            'data' => $setting->data,
+            'expenses_treatment' => $this->accountingSettingService->resolveExpensesTreatment()->value,
+            'default_purchase_journal_id' => $this->accountingSettingService->resolveDefaultPurchaseJournalId(),
+            'purchase_journals' => $this->accountingSettingService->getPurchaseJournals(),
+            'pos_sales_journal_id' => $this->accountingSettingService->resolvePosSalesJournalId(),
+            'sales_journals' => $this->accountingSettingService->getSalesJournals(),
+            'items' => $this->accountingSettingService->getStructuredSettings(),
+            'pos_items' => $this->accountingSettingService->getPosStructuredSettings(),
+            'compatible_accounts' => $this->accountingSettingService->getCompatibleAccountsByKey(),
+        ];
     }
 }

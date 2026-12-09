@@ -19,13 +19,13 @@ import WarehouseEditView from '../views/inventory/WarehouseEditView.vue';
 import StocktakesView from '../views/inventory/StocktakesView.vue';
 import PosView from '../views/pos/PosView.vue';
 import PosSalesView from '../views/pos/management/PosSalesView.vue';
+import PosPaymentsView from '../views/pos/management/PosPaymentsView.vue';
 import PosReturnsView from '../views/pos/management/PosReturnsView.vue';
 import PosShiftsView from '../views/pos/management/PosShiftsView.vue';
 import PurchaseOrdersView from '../views/purchases/PurchaseOrdersView.vue';
 import PurchaseInvoicesView from '../views/purchases/PurchaseInvoicesView.vue';
 import SupplierPaymentsView from '../views/purchases/SupplierPaymentsView.vue';
 import AllPaymentsView from '../views/payments/AllPaymentsView.vue';
-import CustomerReceiptsView from '../views/sales/CustomerReceiptsView.vue';
 import ExpensesView from '../views/expenses/ExpensesView.vue';
 import ExpenseCategoriesView from '../views/expenses/ExpenseCategoriesView.vue';
 import ChartOfAccountsView from '../views/accounting/ChartOfAccountsView.vue';
@@ -155,10 +155,10 @@ const routes = [
         meta: { titleKey: 'nav.allPayments' },
       },
       {
-        path: 'customer-receipts',
-        name: 'customer-receipts',
-        component: CustomerReceiptsView,
-        meta: { titleKey: 'nav.customerReceipts' },
+        path: 'pos/payments',
+        name: 'pos.payments',
+        component: PosPaymentsView,
+        meta: { titleKey: 'nav.posPayments', permission: ['pos_sales.view', 'pos.sell'] },
       },
       {
         path: 'invoices',

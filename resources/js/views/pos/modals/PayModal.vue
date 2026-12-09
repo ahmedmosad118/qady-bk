@@ -115,7 +115,7 @@
                 class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--text)] text-xs font-bold hover:bg-[var(--border)] transition cursor-pointer"
                 @click="line.tendered_amount = amt"
               >
-                {{ amt === Number(line.amount || 0) ? $t('pos.modals.pay.exactAmount') : `${formatNumber(amt)} ${$t('common.currency')}` }}
+                {{ compMoney(amt, line.amount) === 0 ? $t('pos.modals.pay.exactAmount') : `${formatNumber(amt)} ${$t('common.currency')}` }}
               </button>
             </div>
 
@@ -201,6 +201,15 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { X, Banknote, CreditCard, Building2, Printer, Check, Plus, Trash2 } from 'lucide-vue-next';
+import { compMoney, roundMoney } from '../../../utils/decimal.js';
+import {
+  buildNormalizedPaymentLines,
+  computeLineChange,
+  computeRemainingAmount,
+  computeTotalAllocated,
+  isLineTenderedValid,
+  isPaymentReconciled,
+} from '../../../utils/posPayment.js';
 
 const { t, te } = useI18n();
 
@@ -252,51 +261,43 @@ function isLineCash(line) {
 }
 
 function lineChange(line) {
-  if (!isLineCash(line)) return 0;
-  const diff = Number(line.tendered_amount || 0) - Number(line.amount || 0);
-  return Math.max(0, Math.round(diff * 100) / 100);
+  return computeLineChange(line.amount, line.tendered_amount, isLineCash(line));
 }
 
 function lineTenderedValid(line) {
-  const amt = Number(line.amount || 0);
-  if (amt <= 0) return false;
-  if (!isLineCash(line)) return true;
-  return Math.round(Number(line.tendered_amount || 0) * 100) >= Math.round(amt * 100);
+  return isLineTenderedValid(line.amount, line.tendered_amount, isLineCash(line));
 }
 
 function quickAmountsForLine(line) {
-  const amt = Math.round(Number(line.amount || 0) * 100) / 100;
+  const amt = roundMoney(line.amount);
   const standard = [amt, 100, 200, 500, 1000, 2000];
-  return Array.from(new Set(standard.filter((v) => v >= amt && v > 0))).slice(0, 5);
+  return Array.from(new Set(standard.filter((v) => compMoney(v, amt) >= 0 && v > 0))).slice(0, 5);
 }
 
 function onAllocatedInput(line) {
   if (!isLineCash(line)) {
-    line.tendered_amount = Number(line.amount || 0);
+    line.tendered_amount = roundMoney(line.amount);
   }
 }
 
 function selectLineMethod(line, method) {
   line.payment_method_id = method.id;
-  if (method.type !== 'cash') {
-    line.tendered_amount = Number(line.amount || 0);
-  } else {
-    line.tendered_amount = Number(line.amount || 0);
+  line.tendered_amount = roundMoney(line.amount);
+  if (method.type === 'cash') {
     line.reference = '';
   }
 }
 
 const totalAllocated = computed(() => {
-  const sum = paymentLines.value.reduce((acc, l) => acc + Number(l.amount || 0), 0);
-  return Math.round(sum * 100) / 100;
+  return computeTotalAllocated(paymentLines.value);
 });
 
 const remainingAmount = computed(() => {
-  return Math.round((props.totalAmount - totalAllocated.value) * 100) / 100;
+  return computeRemainingAmount(props.totalAmount, totalAllocated.value);
 });
 
 const isReconciled = computed(() => {
-  return Math.round(totalAllocated.value * 100) === Math.round(props.totalAmount * 100);
+  return isPaymentReconciled(props.totalAmount, totalAllocated.value);
 });
 
 const canSubmit = computed(() => {
@@ -328,26 +329,13 @@ function removePaymentLine(idx) {
 }
 
 function formatNumber(num) {
-  return Number(num || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return roundMoney(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function confirmPayment(autoPrint = true) {
   if (!canSubmit.value) return;
 
-  const payments = paymentLines.value.map((line) => {
-    const isCash = isLineCash(line);
-    const amount = Math.round(Number(line.amount || 0) * 100) / 100;
-    const tendered = isCash ? Math.round(Number(line.tendered_amount || 0) * 100) / 100 : amount;
-    const change = isCash ? Math.max(0, Math.round((tendered - amount) * 100) / 100) : 0;
-
-    return {
-      payment_method_id: line.payment_method_id,
-      amount,
-      tendered_amount: tendered,
-      change_amount: change,
-      reference: !isCash && line.reference ? line.reference.trim() : null,
-    };
-  });
+  const payments = buildNormalizedPaymentLines(paymentLines.value, isLineCash);
 
   emit('confirm', {
     payments,
@@ -370,8 +358,8 @@ onMounted(() => {
     paymentLines.value = [{
       uid: ++lineUid,
       payment_method_id: first.id,
-      amount: props.totalAmount,
-      tendered_amount: props.totalAmount,
+      amount: roundMoney(props.totalAmount),
+      tendered_amount: roundMoney(props.totalAmount),
       reference: '',
     }];
   }

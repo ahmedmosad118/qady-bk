@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\Payment\PaymentController;
 use App\Http\Controllers\Api\Payment\SupplierPaymentController;
 use App\Http\Controllers\Api\PaymentMethodController;
 use App\Http\Controllers\Api\Pos\PosDashboardController;
+use App\Http\Controllers\Api\Pos\PosPaymentController;
 use App\Http\Controllers\Api\Pos\PosPaymentMethodController;
 use App\Http\Controllers\Api\Pos\PosReturnController;
 use App\Http\Controllers\Api\Pos\PosSaleController;
@@ -263,6 +264,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Point of Sale (POS) Module
     // POS Payment Methods
     Route::get('/pos/payment-methods', [PosPaymentMethodController::class, 'index']);
+    Route::get('/pos/payments', [PosPaymentController::class, 'index']);
 
     // POS Shifts Management
     Route::get('/pos/shifts', [PosShiftController::class, 'index']);

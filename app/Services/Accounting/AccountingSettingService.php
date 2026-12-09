@@ -45,11 +45,30 @@ class AccountingSettingService
      */
     public function getStructuredSettings(): array
     {
+        return $this->buildStructuredSettings(AccountingSettingRegistry::definitions(), includeStockInputFallback: true);
+    }
+
+    /**
+     * Return structured POS accounting settings entries with hydrated account info.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getPosStructuredSettings(): array
+    {
+        return $this->buildStructuredSettings(AccountingSettingRegistry::posDefinitions(), includeStockInputFallback: false);
+    }
+
+    /**
+     * @param  array<string, array{key: string, account_type: AccountTypeCode, required: bool}>  $definitions
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildStructuredSettings(array $definitions, bool $includeStockInputFallback): array
+    {
         $setting = $this->getSettings();
         $data = is_array($setting->data) ? $setting->data : [];
 
         $accountIds = [];
-        foreach (AccountingSettingRegistry::keys() as $key) {
+        foreach (array_keys($definitions) as $key) {
             $val = $data[$key] ?? null;
             if (is_numeric($val) && (int) $val > 0) {
                 $accountIds[] = (int) $val;
@@ -57,7 +76,7 @@ class AccountingSettingService
         }
 
         $initialDefaultStockInputId = null;
-        if (! array_key_exists('default_stock_input_account_id', $data)) {
+        if ($includeStockInputFallback && ! array_key_exists('default_stock_input_account_id', $data)) {
             $initialDefaultStockInputId = $this->resolveInitialSystemStockInputAccountId();
             if ($initialDefaultStockInputId !== null) {
                 $accountIds[] = $initialDefaultStockInputId;
@@ -76,8 +95,8 @@ class AccountingSettingService
                 ->keyBy('id');
 
         $result = [];
-        foreach (AccountingSettingRegistry::definitions() as $key => $def) {
-            if ($key === 'default_stock_input_account_id' && ! array_key_exists('default_stock_input_account_id', $data)) {
+        foreach ($definitions as $key => $def) {
+            if ($includeStockInputFallback && $key === 'default_stock_input_account_id' && ! array_key_exists('default_stock_input_account_id', $data)) {
                 $accountId = $initialDefaultStockInputId;
             } else {
                 $rawId = $data[$key] ?? null;
@@ -116,9 +135,10 @@ class AccountingSettingService
      */
     public function getCompatibleAccountsByKey(): array
     {
+        $allDefinitions = AccountingSettingRegistry::allAccountDefinitions();
         $typeCodes = array_values(array_unique(array_map(
             static fn (array $def): string => $def['account_type']->value,
-            AccountingSettingRegistry::definitions()
+            $allDefinitions
         )));
 
         $accounts = Account::query()
@@ -146,7 +166,7 @@ class AccountingSettingService
         }
 
         $grouped = [];
-        foreach (AccountingSettingRegistry::definitions() as $key => $def) {
+        foreach ($allDefinitions as $key => $def) {
             $grouped[$key] = $byTypeCode[$def['account_type']->value] ?? [];
         }
 
@@ -192,8 +212,21 @@ class AccountingSettingService
      */
     public function resolveDefaultPurchaseJournalId(): ?int
     {
+        return $this->resolveJournalId('default_purchase_journal_id');
+    }
+
+    /**
+     * Resolve the configured POS sales journal ID.
+     */
+    public function resolvePosSalesJournalId(): ?int
+    {
+        return $this->resolveJournalId('pos_sales_journal_id');
+    }
+
+    private function resolveJournalId(string $key): ?int
+    {
         $setting = $this->getSettings();
-        $value = $setting->data['default_purchase_journal_id'] ?? null;
+        $value = $setting->data[$key] ?? null;
 
         return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
     }
@@ -205,8 +238,26 @@ class AccountingSettingService
      */
     public function getPurchaseJournals(): array
     {
+        return $this->getActiveJournalsByType(JournalType::Purchase);
+    }
+
+    /**
+     * Return active Sales journals for POS Settings selection.
+     *
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    public function getSalesJournals(): array
+    {
+        return $this->getActiveJournalsByType(JournalType::Sales);
+    }
+
+    /**
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    private function getActiveJournalsByType(JournalType $type): array
+    {
         return Journal::query()
-            ->where('type', JournalType::Purchase->value)
+            ->where('type', $type->value)
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name'])
@@ -253,11 +304,13 @@ class AccountingSettingService
             $existingData = $existingSetting
                 ? $this->stripObsoleteKeys(is_array($existingSetting->data) ? $existingSetting->data : [])
                 : [];
-            $definitions = AccountingSettingRegistry::definitions();
+            $generalDefinitions = AccountingSettingRegistry::definitions();
+            $posDefinitions = AccountingSettingRegistry::posDefinitions();
+            $allDefinitions = AccountingSettingRegistry::allAccountDefinitions();
             $errors = [];
 
             foreach (array_keys($input) as $key) {
-                if (! isset($definitions[$key]) && ! in_array($key, ['expenses_treatment', 'default_purchase_journal_id'], true)) {
+                if (! isset($allDefinitions[$key]) && ! in_array($key, ['expenses_treatment', 'default_purchase_journal_id', 'pos_sales_journal_id'], true)) {
                     $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_key_invalid', ['key' => $key])];
                 }
             }
@@ -282,25 +335,31 @@ class AccountingSettingService
                 $candidateData['expenses_treatment'] = PurchaseExpensesTreatment::LandedCost->value;
             }
 
-            if (array_key_exists('default_purchase_journal_id', $input)) {
-                $rawJournalId = $input['default_purchase_journal_id'];
-                if ($rawJournalId === null || $rawJournalId === '') {
-                    $candidateData['default_purchase_journal_id'] = null;
-                } else {
-                    $journalId = (int) $rawJournalId;
-                    $journal = Journal::query()->lockForUpdate()->find($journalId);
+            $journalSpecs = [
+                'default_purchase_journal_id' => [JournalType::Purchase, 'accounting.errors.default_purchase_journal_invalid'],
+                'pos_sales_journal_id' => [JournalType::Sales, 'accounting.errors.pos_sales_journal_invalid'],
+            ];
 
-                    if (! $journal || ! $journal->is_active || $journal->type !== JournalType::Purchase) {
-                        $errors['settings.default_purchase_journal_id'] = [
-                            (string) __('accounting.errors.default_purchase_journal_invalid'),
-                        ];
+            foreach ($journalSpecs as $journalKey => [$expectedType, $errorKey]) {
+                if (! array_key_exists($journalKey, $input)) {
+                    continue;
+                }
+
+                $rawJournalId = $input[$journalKey];
+                if ($rawJournalId === null || $rawJournalId === '') {
+                    $candidateData[$journalKey] = null;
+                } else {
+                    $journal = Journal::query()->lockForUpdate()->find((int) $rawJournalId);
+
+                    if (! $journal || ! $journal->is_active || $journal->type !== $expectedType) {
+                        $errors["settings.{$journalKey}"] = [(string) __($errorKey)];
                     } else {
-                        $candidateData['default_purchase_journal_id'] = $journal->id;
+                        $candidateData[$journalKey] = $journal->id;
                     }
                 }
             }
 
-            foreach ($definitions as $key => $def) {
+            foreach ($allDefinitions as $key => $def) {
                 if (array_key_exists($key, $input)) {
                     $raw = $input[$key];
                     $candidateData[$key] = is_numeric($raw) && (int) $raw > 0 ? (int) $raw : null;
@@ -327,7 +386,7 @@ class AccountingSettingService
                 throw ValidationException::withMessages($errors);
             }
 
-            $this->validateCandidateAccounts($candidateData, $definitions);
+            $this->validateCandidateAccounts($candidateData, [$generalDefinitions, $posDefinitions]);
 
             if (! $existingSetting) {
                 return Setting::query()->create([
@@ -355,7 +414,7 @@ class AccountingSettingService
             return false;
         }
 
-        foreach (AccountingSettingRegistry::keys() as $key) {
+        foreach (AccountingSettingRegistry::allAccountKeys() as $key) {
             if ((int) ($setting->data[$key] ?? 0) === $accountId) {
                 return true;
             }
@@ -366,15 +425,17 @@ class AccountingSettingService
 
     /**
      * @param  array<string, mixed>  $candidateData
-     * @param  array<string, array{key: string, account_type: AccountTypeCode, required: bool}>  $definitions
+     * @param  array<int, array<string, array{key: string, account_type: AccountTypeCode, required: bool}>>  $definitionGroups
      */
-    private function validateCandidateAccounts(array $candidateData, array $definitions): void
+    private function validateCandidateAccounts(array $candidateData, array $definitionGroups): void
     {
         $settingAccountIds = [];
-        foreach (array_keys($definitions) as $key) {
-            $val = $candidateData[$key] ?? null;
-            if (is_numeric($val) && (int) $val > 0) {
-                $settingAccountIds[] = (int) $val;
+        foreach ($definitionGroups as $definitions) {
+            foreach (array_keys($definitions) as $key) {
+                $val = $candidateData[$key] ?? null;
+                if (is_numeric($val) && (int) $val > 0) {
+                    $settingAccountIds[] = (int) $val;
+                }
             }
         }
         $settingAccountIds = array_values(array_unique($settingAccountIds));
@@ -389,33 +450,35 @@ class AccountingSettingService
                 ->get()
                 ->keyBy('id');
 
-        $assignedAccounts = [];
         $errors = [];
 
-        foreach ($definitions as $key => $def) {
-            $rawId = $candidateData[$key] ?? null;
-            if ($rawId === null) {
-                continue;
-            }
+        foreach ($definitionGroups as $definitions) {
+            $assignedAccounts = [];
+            foreach ($definitions as $key => $def) {
+                $rawId = $candidateData[$key] ?? null;
+                if ($rawId === null) {
+                    continue;
+                }
 
-            $accountId = (int) $rawId;
-            $label = AccountingSettingRegistry::label($key);
-            /** @var Account|null $account */
-            $account = $accounts->get($accountId);
+                $accountId = (int) $rawId;
+                $label = AccountingSettingRegistry::label($key);
+                /** @var Account|null $account */
+                $account = $accounts->get($accountId);
 
-            if (! $account) {
-                $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_not_found', ['label' => $label])];
-            } elseif (! $account->is_active) {
-                $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_inactive', ['label' => $label])];
-            } elseif ($account->accountType?->code !== $def['account_type']->value) {
-                $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_type_mismatch', [
-                    'label' => $label,
-                    'type' => AccountingSettingRegistry::accountTypeLabel($def['account_type']),
-                ])];
-            } elseif (isset($assignedAccounts[$account->id])) {
-                $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_duplicate', ['label' => $label])];
-            } else {
-                $assignedAccounts[$account->id] = $key;
+                if (! $account) {
+                    $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_not_found', ['label' => $label])];
+                } elseif (! $account->is_active) {
+                    $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_inactive', ['label' => $label])];
+                } elseif ($account->accountType?->code !== $def['account_type']->value) {
+                    $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_type_mismatch', [
+                        'label' => $label,
+                        'type' => AccountingSettingRegistry::accountTypeLabel($def['account_type']),
+                    ])];
+                } elseif (isset($assignedAccounts[$account->id])) {
+                    $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_account_duplicate', ['label' => $label])];
+                } else {
+                    $assignedAccounts[$account->id] = $key;
+                }
             }
         }
 

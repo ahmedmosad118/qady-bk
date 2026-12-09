@@ -183,7 +183,7 @@
         </FilterToolbar>
       </template>
 
-      <template #header>
+      <template #head>
         <tr>
           <th class="px-4 py-3.5 text-start">{{ $t('supplierPayments.paymentNumber') }}</th>
           <th class="px-4 py-3.5 text-center">{{ $t('supplierPayments.paymentType') }}</th>

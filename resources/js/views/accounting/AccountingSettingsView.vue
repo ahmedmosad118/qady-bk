@@ -35,6 +35,31 @@
       </button>
     </div>
 
+    <!-- Tabs -->
+    <div
+      class="flex flex-wrap items-center gap-2"
+      role="tablist"
+      :aria-label="$t('accountingSettings.title')"
+    >
+      <button
+        v-for="tab in tabs"
+        :key="tab.key"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.key"
+        class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer"
+        :class="
+          activeTab === tab.key
+            ? 'bg-[var(--crimson)] text-white shadow-sm shadow-[var(--crimson)]/20'
+            : 'border border-[var(--border)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--text)]'
+        "
+        @click="activeTab = tab.key"
+      >
+        <component :is="tab.icon" class="h-4 w-4" aria-hidden="true" />
+        <span>{{ $t(`accountingSettings.tabs.${tab.key}`) }}</span>
+      </button>
+    </div>
+
     <!-- Accounting Settings Card -->
     <form
       class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]"
@@ -42,10 +67,10 @@
     >
       <div class="border-b border-[var(--border)] px-6 py-4">
         <h2 class="text-base font-extrabold text-[var(--text)]">
-          {{ $t('accountingSettings.mappingTitle') }}
+          {{ activeTab === 'pos' ? $t('accountingSettings.posTitle') : $t('accountingSettings.mappingTitle') }}
         </h2>
         <p class="mt-1 text-xs text-[var(--muted)]">
-          {{ $t('accountingSettings.mappingHelp') }}
+          {{ activeTab === 'pos' ? $t('accountingSettings.posHelp') : $t('accountingSettings.mappingHelp') }}
         </p>
       </div>
 
@@ -56,7 +81,7 @@
         </div>
       </div>
 
-      <div v-else class="divide-y divide-[var(--border)]">
+      <div v-else-if="activeTab === 'general'" class="divide-y divide-[var(--border)]">
         <!-- Purchase Additional Expenses Treatment -->
         <div class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center">
           <div class="space-y-1 lg:col-span-6">
@@ -159,9 +184,93 @@
           <div class="lg:col-span-6">
             <SearchableSelect
               v-model="form[item.key]"
-              :options="optionsForKey(item.key)"
+              :options="optionsForKey(item.key, items)"
               :placeholder="$t('accountingSettings.selectAccountPlaceholder')"
               :clearable="!isItemRequired(item)"
+              :disabled="saving || !canUpdate"
+            />
+            <p
+              v-if="fieldError(item.key)"
+              class="mt-1 text-xs font-semibold text-[var(--crimson)]"
+            >
+              {{ fieldError(item.key) }}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- POS Tab -->
+      <div v-else class="divide-y divide-[var(--border)]">
+        <!-- POS Sales Journal -->
+        <div class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center">
+          <div class="space-y-1 lg:col-span-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-extrabold text-[var(--text)]">
+                {{ $t('accountingSettings.posSalesJournalLabel') }}
+              </span>
+              <span class="inline-flex items-center rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--muted)]">
+                {{ $t('accountingSettings.optional') }}
+              </span>
+            </div>
+            <p class="text-xs leading-5 text-[var(--muted)]">
+              {{ $t('accountingSettings.posSalesJournalDesc') }}
+            </p>
+          </div>
+
+          <div class="lg:col-span-6">
+            <SearchableSelect
+              v-model="posSalesJournalId"
+              :options="salesJournalOptions"
+              :placeholder="$t('accountingSettings.selectPosSalesJournalPlaceholder')"
+              :clearable="true"
+              :disabled="saving || !canUpdate"
+            />
+            <p
+              v-if="fieldError('pos_sales_journal_id')"
+              class="mt-1 text-xs font-semibold text-[var(--crimson)]"
+            >
+              {{ fieldError('pos_sales_journal_id') }}
+            </p>
+          </div>
+        </div>
+
+        <!-- POS Account Settings -->
+        <div
+          v-for="item in posItems"
+          :key="item.key"
+          class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center"
+        >
+          <div class="space-y-1 lg:col-span-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-extrabold text-[var(--text)]">{{ item.label }}</span>
+              <span
+                class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold"
+                :class="item.required
+                  ? 'bg-[var(--crimson-soft)] text-[var(--crimson)]'
+                  : 'bg-[var(--bg)] text-[var(--muted)]'"
+              >
+                {{ item.required ? $t('accountingSettings.required') : $t('accountingSettings.optional') }}
+              </span>
+              <span class="inline-flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                {{ item.account_type_label }}
+              </span>
+            </div>
+            <p class="text-xs leading-5 text-[var(--muted)]">
+              {{ item.description }}
+            </p>
+            <p v-if="item.account" class="text-xs text-[var(--muted)]">
+              {{ $t('accountingSettings.currentAccount') }}:
+              <span class="font-mono font-semibold text-[var(--text)]">{{ item.account.code }}</span>
+              — {{ item.account.name }}
+            </p>
+          </div>
+
+          <div class="lg:col-span-6">
+            <SearchableSelect
+              v-model="form[item.key]"
+              :options="optionsForKey(item.key, posItems)"
+              :placeholder="$t('accountingSettings.selectAccountPlaceholder')"
+              :clearable="!item.required"
               :disabled="saving || !canUpdate"
             />
             <p
@@ -192,7 +301,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { AlertCircle, ChevronLeft, Landmark, Save } from 'lucide-vue-next';
+import { AlertCircle, ChevronLeft, Landmark, Save, Settings2, Store } from 'lucide-vue-next';
 import api from '../../services/api';
 import { showError, showSuccess } from '../../services/alert';
 import { useAuthStore } from '../../stores/auth';
@@ -204,21 +313,30 @@ const authStore = useAuthStore();
 
 const canUpdate = computed(() => authStore.hasPermission('accounting.settings.update'));
 
+const tabs = [
+  { key: 'general', icon: Settings2 },
+  { key: 'pos', icon: Store },
+];
+const activeTab = ref('general');
+
 const items = ref([]);
+const posItems = ref([]);
 const compatibleAccounts = ref({});
 const expensesTreatment = ref('LANDED_COST');
 const defaultPurchaseJournalId = ref(null);
 const purchaseJournals = ref([]);
+const posSalesJournalId = ref(null);
+const salesJournals = ref([]);
 const form = reactive({});
 const errors = ref({});
 const loading = ref(false);
 const saving = ref(false);
 const loadError = ref('');
 
-function optionsForKey(key) {
+function optionsForKey(key, groupItems = items.value) {
   const list = compatibleAccounts.value[key] || [];
   const usedElsewhere = new Set();
-  for (const item of items.value) {
+  for (const item of groupItems) {
     if (item.key !== key && form[item.key]) {
       usedElsewhere.add(Number(form[item.key]));
     }
@@ -234,6 +352,13 @@ function optionsForKey(key) {
 
 const purchaseJournalOptions = computed(() =>
   purchaseJournals.value.map((journal) => ({
+    value: journal.id,
+    label: `${journal.code} — ${journal.name}`,
+  }))
+);
+
+const salesJournalOptions = computed(() =>
+  salesJournals.value.map((journal) => ({
     value: journal.id,
     label: `${journal.code} — ${journal.name}`,
   }))
@@ -258,11 +383,14 @@ function fieldError(key) {
 
 function applyResponsePayload(data) {
   items.value = data?.items || [];
+  posItems.value = data?.pos_items || [];
   compatibleAccounts.value = data?.compatible_accounts || {};
   expensesTreatment.value = data?.expenses_treatment || data?.data?.expenses_treatment || 'LANDED_COST';
   defaultPurchaseJournalId.value = data?.default_purchase_journal_id ?? data?.data?.default_purchase_journal_id ?? null;
   purchaseJournals.value = data?.purchase_journals || [];
-  for (const item of items.value) {
+  posSalesJournalId.value = data?.pos_sales_journal_id ?? data?.data?.pos_sales_journal_id ?? null;
+  salesJournals.value = data?.sales_journals || [];
+  for (const item of [...items.value, ...posItems.value]) {
     form[item.key] = item.account_id ?? null;
   }
 }
@@ -289,8 +417,9 @@ async function saveSettings() {
   const payload = {
     expenses_treatment: expensesTreatment.value,
     default_purchase_journal_id: defaultPurchaseJournalId.value ? Number(defaultPurchaseJournalId.value) : null,
+    pos_sales_journal_id: posSalesJournalId.value ? Number(posSalesJournalId.value) : null,
   };
-  for (const item of items.value) {
+  for (const item of [...items.value, ...posItems.value]) {
     payload[item.key] = form[item.key] ? Number(form[item.key]) : null;
   }
 
@@ -304,6 +433,13 @@ async function saveSettings() {
   } catch (err) {
     if (err.response?.status === 422 && err.response?.data?.errors) {
       errors.value = err.response.data.errors;
+      const posKeys = new Set(['settings.pos_sales_journal_id', ...posItems.value.map((item) => `settings.${item.key}`)]);
+      const errorKeys = Object.keys(errors.value);
+      if (errorKeys.some((k) => posKeys.has(k)) && !errorKeys.some((k) => !posKeys.has(k))) {
+        activeTab.value = 'pos';
+      } else if (errorKeys.some((k) => !posKeys.has(k)) && !errorKeys.some((k) => posKeys.has(k))) {
+        activeTab.value = 'general';
+      }
     }
     const firstMsg = Object.values(errors.value)[0]?.[0] || err.response?.data?.message || t('common.errorTitle');
     showError({

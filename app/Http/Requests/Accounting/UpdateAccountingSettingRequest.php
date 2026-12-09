@@ -29,6 +29,10 @@ class UpdateAccountingSettingRequest extends FormRequest
             $rules["settings.{$key}"] = ['nullable', 'integer', Rule::exists('accounts', 'id')];
         }
 
+        foreach (AccountingSettingRegistry::posAccountKeys() as $key) {
+            $rules["settings.{$key}"] = ['sometimes', 'nullable', 'integer', Rule::exists('accounts', 'id')];
+        }
+
         $rules['settings.expenses_treatment'] = [
             'sometimes',
             'nullable',
@@ -37,6 +41,13 @@ class UpdateAccountingSettingRequest extends FormRequest
         ];
 
         $rules['settings.default_purchase_journal_id'] = [
+            'sometimes',
+            'nullable',
+            'integer',
+            Rule::exists('journals', 'id'),
+        ];
+
+        $rules['settings.pos_sales_journal_id'] = [
             'sometimes',
             'nullable',
             'integer',

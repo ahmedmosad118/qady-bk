@@ -37,7 +37,7 @@ export const navigation = [
           { label: 'nav.invoices', to: '/invoices', permission: ['pos_sales.view', 'pos.sell'] },
           { label: 'nav.posReturns', to: '/pos/returns', permission: ['pos_returns.view', 'pos_returns.create'] },
           { label: 'nav.posShifts', to: '/pos/shifts', permission: 'pos_shifts.view' },
-          { label: 'nav.customerReceipts', to: '/customer-receipts' },
+          { label: 'nav.posPayments', to: '/pos/payments', permission: ['pos_sales.view', 'pos.sell'] },
           { label: 'nav.customers', to: '/customers', permission: 'contacts.view' },
         ],
       },

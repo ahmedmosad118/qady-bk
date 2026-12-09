@@ -104,7 +104,7 @@
         </FilterToolbar>
       </template>
 
-      <template #header>
+      <template #head>
         <tr>
           <th class="px-4 py-3.5 text-start">{{ $t('supplierPayments.paymentNumber') }}</th>
           <th class="px-4 py-3.5 text-start">{{ $t('customerReceipts.customer') }}</th>
@@ -382,9 +382,9 @@ const onReceiptSaved = (saved) => {
 
 const handlePost = async (receipt) => {
   const confirmed = await confirmAction({
-    title: t('supplierPayments.confirmPostTitle'),
-    text: t('supplierPayments.confirmPostDesc', { number: receipt.payment_number }),
-    confirmText: t('supplierPayments.post'),
+    title: t('supplierPayments.postConfirmTitle'),
+    text: t('supplierPayments.postConfirmText'),
+    confirmButtonText: t('supplierPayments.postConfirmBtn'),
   });
   if (!confirmed) return;
 
@@ -406,10 +406,9 @@ const handlePost = async (receipt) => {
 
 const handleCancel = async (receipt) => {
   const confirmed = await confirmAction({
-    title: t('supplierPayments.confirmCancelTitle'),
-    text: t('supplierPayments.confirmCancelDesc', { number: receipt.payment_number }),
-    confirmText: t('supplierPayments.cancelPayment'),
-    danger: true,
+    title: t('supplierPayments.cancelConfirmTitle'),
+    text: t('supplierPayments.cancelConfirmText'),
+    confirmButtonText: t('supplierPayments.cancelConfirmBtn'),
   });
   if (!confirmed) return;
 
@@ -431,8 +430,9 @@ const handleCancel = async (receipt) => {
 
 const handleDelete = async (receipt) => {
   const confirmed = await confirmDelete({
-    title: t('supplierPayments.confirmDeleteTitle'),
-    text: t('supplierPayments.confirmDeleteDesc', { number: receipt.payment_number }),
+    title: t('supplierPayments.deleteConfirmTitle'),
+    text: t('supplierPayments.deleteConfirmText'),
+    confirmButtonText: t('supplierPayments.deleteConfirmBtn'),
   });
   if (!confirmed) return;
 

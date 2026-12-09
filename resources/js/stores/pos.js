@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import api from '../services/api.js';
 import posApi from '../services/posApi.js';
 import { extractApiError } from '../utils/apiError.js';
-import { mulRoundMoney, percentageOfMoney, roundMoney, subMoney } from '../utils/decimal.js';
+import { compMoney, mulRoundMoney, percentageOfMoney, roundMoney, subMoney, sumMoney } from '../utils/decimal.js';
 import i18n from '../i18n/index.js';
 import { useAuthStore } from './auth.js';
 import { useNotificationStore } from './notification.js';
@@ -72,61 +72,63 @@ export const usePosStore = defineStore('pos', {
     cartLinesCount: (state) => Object.keys(state.cart.items).length,
 
     cartSubtotal: (state) => {
-      return Object.values(state.cart.items).reduce((acc, item) => {
-        const qty = Number(item.quantity || 0);
-        const price = Number(item.unit_price || 0);
-        return acc + (qty * price);
-      }, 0);
+      return sumMoney(
+        Object.values(state.cart.items).map((item) => mulRoundMoney(item.quantity || 0, item.unit_price || 0))
+      );
     },
 
     cartItemsDiscountTotal: (state) => {
-      return Object.values(state.cart.items).reduce((acc, item) => {
-        return acc + Number(item.discount_amount || 0);
-      }, 0);
+      return sumMoney(
+        Object.values(state.cart.items).map((item) => item.discount_amount || 0)
+      );
     },
 
     cartOriginalSubtotal: (state) => {
-      return Object.values(state.cart.items).reduce((acc, item) => {
-        const qty = Number(item.quantity || 0);
-        const origPrice = Number(item.original_unit_price || item.unit_price || 0);
-        return acc + (qty * origPrice);
-      }, 0);
+      return sumMoney(
+        Object.values(state.cart.items).map((item) => mulRoundMoney(item.quantity || 0, item.original_unit_price ?? item.unit_price ?? 0))
+      );
     },
 
     cartPriceOverrideSavings: (state) => {
-      return Object.values(state.cart.items).reduce((acc, item) => {
-        const qty = Number(item.quantity || 0);
-        const orig = Number(item.original_unit_price || item.unit_price || 0);
-        const current = Number(item.unit_price || 0);
-        return acc + (orig > current ? (orig - current) * qty : 0);
-      }, 0);
+      return sumMoney(
+        Object.values(state.cart.items).map((item) => {
+          const orig = roundMoney(item.original_unit_price ?? item.unit_price ?? 0);
+          const current = roundMoney(item.unit_price ?? 0);
+          if (compMoney(orig, current) <= 0) return 0;
+          return mulRoundMoney(subMoney(orig, current), item.quantity || 0);
+        })
+      );
     },
 
     cartSumOfLineTotals: (state) => {
-      return Object.values(state.cart.items).reduce((acc, item) => {
-        return acc + Number(item.total || 0);
-      }, 0);
+      return sumMoney(
+        Object.values(state.cart.items).map((item) => item.total || 0)
+      );
     },
 
     cartInvoiceDiscountAmount: (state) => {
-      const sumLines = Object.values(state.cart.items).reduce((acc, item) => acc + Number(item.total || 0), 0);
-      if (sumLines <= 0) return 0;
+      const sumLines = sumMoney(
+        Object.values(state.cart.items).map((item) => item.total || 0)
+      );
+      if (compMoney(sumLines, 0) <= 0) return 0;
 
       const type = state.cart.invoice_discount_type;
-      const val = Number(state.cart.invoice_discount_value || 0);
+      const val = roundMoney(state.cart.invoice_discount_value);
 
-      if (val <= 0) return 0;
+      if (compMoney(val, 0) <= 0) return 0;
 
       if (type === 'percentage') {
         const pct = Math.min(100, Math.max(0, val));
         return percentageOfMoney(sumLines, pct);
       }
 
-      return Math.min(sumLines, roundMoney(val));
+      return compMoney(val, sumLines) > 0 ? sumLines : val;
     },
 
     cartGrandTotal: (state) => {
-      const sumLines = Object.values(state.cart.items).reduce((acc, item) => acc + Number(item.total || 0), 0);
+      const sumLines = sumMoney(
+        Object.values(state.cart.items).map((item) => item.total || 0)
+      );
       const invDisc = state.cartInvoiceDiscountAmount;
       return Math.max(0, subMoney(sumLines, invDisc));
     },
@@ -420,7 +422,8 @@ export const usePosStore = defineStore('pos', {
         this.cart.items[pId].quantity = newQty;
         this.recalcItemTotals(pId);
       } else {
-        const origPrice = Number(product.selling_price || 0);
+        const origPrice = Math.max(0, roundMoney(product.selling_price || 0));
+        const initialSubtotal = mulRoundMoney(newQty, origPrice);
         this.cart.items[pId] = {
           product_id: pId,
           product: product,
@@ -432,8 +435,8 @@ export const usePosStore = defineStore('pos', {
           discount_type: null,
           discount_value: 0,
           discount_amount: 0,
-          subtotal: origPrice * newQty,
-          total: origPrice * newQty,
+          subtotal: initialSubtotal,
+          total: initialSubtotal,
         };
         this.recalcItemTotals(pId);
       }
@@ -473,10 +476,10 @@ export const usePosStore = defineStore('pos', {
       if (!item) return;
 
       const authStore = useAuthStore();
-      const parsed = Math.max(0, Number(newPrice || 0));
+      const parsed = Math.max(0, roundMoney(newPrice));
 
       // Check permission if overridden
-      if (parsed !== item.original_unit_price) {
+      if (compMoney(parsed, item.original_unit_price) !== 0) {
         if (!authStore.hasPermission('pos.override_price')) {
           useNotificationStore().error(t('pos.store.noOverridePricePerm'));
           return;
@@ -495,7 +498,7 @@ export const usePosStore = defineStore('pos', {
       if (!item) return;
 
       const authStore = useAuthStore();
-      const parsedVal = Math.max(0, Number(value || 0));
+      const parsedVal = Math.max(0, roundMoney(value));
 
       if (parsedVal > 0) {
         if (!authStore.hasPermission('pos.apply_item_discount')) {
@@ -522,13 +525,13 @@ export const usePosStore = defineStore('pos', {
       item.subtotal = subtotal;
 
       let discAmt = 0;
-      const dVal = Number(item.discount_value || 0);
+      const dVal = Math.max(0, roundMoney(item.discount_value));
       if (dVal > 0 && item.discount_type) {
         if (item.discount_type === 'percentage') {
           const pct = Math.min(100, Math.max(0, dVal));
           discAmt = percentageOfMoney(subtotal, pct);
         } else {
-          discAmt = Math.min(subtotal, roundMoney(dVal));
+          discAmt = compMoney(dVal, subtotal) > 0 ? subtotal : dVal;
         }
       }
 
@@ -565,7 +568,7 @@ export const usePosStore = defineStore('pos', {
      */
     setInvoiceDiscount(type, value) {
       const authStore = useAuthStore();
-      const parsed = Math.max(0, Number(value || 0));
+      const parsed = Math.max(0, roundMoney(value));
 
       if (parsed > 0) {
         if (!authStore.hasPermission('pos.apply_invoice_discount')) {
@@ -794,21 +797,34 @@ export const usePosStore = defineStore('pos', {
       const clientUuid = this.cart.client_uuid;
 
       const normalizedPayments = Array.isArray(payments) && payments.length > 0
-        ? payments.map((p) => ({
-            payment_method_id: Number(p.payment_method_id),
-            amount: Number(p.amount),
-            tendered_amount: Number(p.tendered_amount ?? p.amount),
-            change_amount: Number(p.change_amount ?? 0),
-            reference: p.reference ? String(p.reference).trim() : null,
-          }))
+        ? payments.map((p) => {
+            const amount = Math.max(0, roundMoney(p.amount));
+            const hasTendered = p.tendered_amount !== undefined && p.tendered_amount !== null && p.tendered_amount !== '';
+            const tendered = hasTendered ? Math.max(0, roundMoney(p.tendered_amount)) : amount;
+            const hasChange = p.change_amount !== undefined && p.change_amount !== null && p.change_amount !== '';
+            const change = hasChange ? Math.max(0, roundMoney(p.change_amount)) : Math.max(0, subMoney(tendered, amount));
+
+            return {
+              payment_method_id: Number(p.payment_method_id),
+              amount,
+              tendered_amount: tendered,
+              change_amount: change,
+              reference: p.reference ? String(p.reference).trim() : null,
+            };
+          })
         : (payment_method_id
-            ? [{
-                payment_method_id: Number(payment_method_id),
-                amount: this.cartGrandTotal,
-                tendered_amount: Number(paid_amount) || this.cartGrandTotal,
-                change_amount: Math.max(0, (Number(paid_amount) || this.cartGrandTotal) - this.cartGrandTotal),
-                reference: null,
-              }]
+            ? (() => {
+                const grandTotal = roundMoney(this.cartGrandTotal);
+                const parsedPaid = roundMoney(paid_amount);
+                const tendered = parsedPaid > 0 ? parsedPaid : grandTotal;
+                return [{
+                  payment_method_id: Number(payment_method_id),
+                  amount: grandTotal,
+                  tendered_amount: tendered,
+                  change_amount: Math.max(0, subMoney(tendered, grandTotal)),
+                  reference: null,
+                }];
+              })()
             : []);
 
       const payload = {
