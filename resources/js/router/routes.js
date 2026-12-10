@@ -36,6 +36,7 @@ import AccountingPeriodsView from '../views/accounting/AccountingPeriodsView.vue
 import JournalEntriesView from '../views/accounting/JournalEntriesView.vue';
 import AccountingSettingsView from '../views/accounting/AccountingSettingsView.vue';
 import SettingsView from '../views/settings/SettingsView.vue';
+import StoreManagementView from '../views/store/StoreManagementView.vue';
 import ComingSoonView from '../views/ComingSoonView.vue';
 
 /**
@@ -287,6 +288,12 @@ const routes = [
         name: 'accounting.settings',
         component: AccountingSettingsView,
         meta: { titleKey: 'nav.accountingSettings', permission: 'accounting.settings.view' },
+      },
+      {
+        path: 'store-management',
+        name: 'store.management',
+        component: StoreManagementView,
+        meta: { titleKey: 'nav.storeManagement', permission: ['governorates.view', 'coupons.view'] },
       },
     ],
   },

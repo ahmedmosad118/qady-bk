@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 $categories = [
-    'Sales & POS' => ['POS Terminal', 'Sales Invoices', 'POS Returns', 'POS Shifts'],
+    'Sales & POS' => ['POS Terminal', 'Sales Invoices', 'POS Payments', 'POS Returns', 'POS Shifts'],
     'Contacts' => ['Contacts'],
-    'Purchases' => ['Purchase Orders', 'Purchase Invoices', 'Purchase Settings'],
+    'Storefront' => ['Governorates', 'Coupons'],
+    'Purchases' => ['Purchase Orders', 'Purchase Invoices', 'Supplier Payments', 'Purchase Settings'],
     'Catalog' => ['Products', 'Product Categories'],
     'Inventory' => ['Warehouses', 'Inventory Documents', 'Warehouse Stocks', 'Stocktaking'],
     'Expenses' => ['Expense Categories', 'General Expenses'],
-    'Accounting' => ['Chart of Accounts', 'Accounting Settings'],
+    'Accounting' => ['Chart of Accounts', 'Journals', 'Fiscal Years', 'Accounting Periods', 'Journal Entries', 'All Payments', 'Accounting Settings'],
     'Administration' => ['Users', 'Roles', 'Activity Log'],
 ];
 
@@ -33,6 +34,15 @@ $modules = [
         'slug' => 'Sales Invoices',
         'model' => 'PosSale',
         'prefix' => 'pos_sales',
+        'actions' => [
+            'view',
+        ],
+    ],
+    [
+        'name' => 'POS Payments',
+        'slug' => 'POS Payments',
+        'model' => 'PaymentSalesPayment',
+        'prefix' => 'pos_payments',
         'actions' => [
             'view',
         ],
@@ -97,6 +107,20 @@ $modules = [
             'create',
             'update',
             'delete',
+            'cancel',
+        ],
+    ],
+    [
+        'name' => 'Supplier Payments',
+        'slug' => 'Supplier Payments',
+        'model' => 'Payment',
+        'prefix' => 'supplier_payments',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+            'post',
             'cancel',
         ],
     ],
@@ -235,6 +259,69 @@ $modules = [
         ],
     ],
     [
+        'name' => 'Journals',
+        'slug' => 'Journals',
+        'model' => 'Journal',
+        'prefix' => 'accounting.journals',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+        ],
+    ],
+    [
+        'name' => 'Fiscal Years',
+        'slug' => 'Fiscal Years',
+        'model' => 'FiscalYear',
+        'prefix' => 'accounting.fiscal_years',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+        ],
+    ],
+    [
+        'name' => 'Accounting Periods',
+        'slug' => 'Accounting Periods',
+        'model' => 'AccountingPeriod',
+        'prefix' => 'accounting.periods',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+        ],
+    ],
+    [
+        'name' => 'Journal Entries',
+        'slug' => 'Journal Entries',
+        'model' => 'JournalEntry',
+        'prefix' => 'accounting.journal_entries',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+            'post',
+        ],
+    ],
+    [
+        'name' => 'All Payments',
+        'slug' => 'All Payments',
+        'model' => 'Payment',
+        'prefix' => 'payments',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+            'post',
+            'cancel',
+        ],
+    ],
+    [
         'name' => 'Accounting Settings',
         'slug' => 'Accounting Settings',
         'model' => 'Setting',
@@ -279,6 +366,32 @@ $modules = [
             'view',
             'delete',
             'clear',
+        ],
+    ],
+
+    // Storefront
+    [
+        'name' => 'Governorates',
+        'slug' => 'Governorates',
+        'model' => 'Governorate',
+        'prefix' => 'governorates',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+        ],
+    ],
+    [
+        'name' => 'Coupons',
+        'slug' => 'Coupons',
+        'model' => 'Coupon',
+        'prefix' => 'coupons',
+        'actions' => [
+            'view',
+            'create',
+            'update',
+            'delete',
         ],
     ],
 ];

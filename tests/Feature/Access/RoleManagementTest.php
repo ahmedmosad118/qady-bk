@@ -32,7 +32,7 @@ class RoleManagementTest extends TestCase
         $response = $this->getJson('/api/permissions')
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('meta.total', 84);
+            ->assertJsonPath('meta.total', 114);
 
         $categories = $response->json('data');
         $this->assertCount(8, $categories);
@@ -49,8 +49,8 @@ class RoleManagementTest extends TestCase
             }
         }
 
-        $this->assertSame(21, $moduleCount);
-        $this->assertSame(84, $permissionCount);
+        $this->assertSame(28, $moduleCount);
+        $this->assertSame(114, $permissionCount);
 
         $catalogCategory = collect($categories)->firstWhere('key', 'Catalog');
         $this->assertSame('المنتجات', $catalogCategory['label']);

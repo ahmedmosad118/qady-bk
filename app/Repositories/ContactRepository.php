@@ -34,6 +34,10 @@ class ContactRepository
             $query->suppliers();
         }
 
+        if (isset($filters['is_from_website']) && $filters['is_from_website'] !== '' && $filters['is_from_website'] !== null) {
+            $query->where('is_from_website', filter_var($filters['is_from_website'], FILTER_VALIDATE_BOOLEAN));
+        }
+
         if (isset($filters['is_active']) && $filters['is_active'] !== '' && $filters['is_active'] !== null) {
             $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN));
         }

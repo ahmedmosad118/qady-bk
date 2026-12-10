@@ -238,7 +238,7 @@ class PermissionEnforcementTest extends TestCase
 
         $loginSuper->assertJsonPath('data.user.is_super_admin', true)
             ->assertJsonPath('data.user.roles.0', 'Super Admin');
-        $this->assertCount(84, $loginSuper->json('data.user.permissions'));
+        $this->assertCount(114, $loginSuper->json('data.user.permissions'));
 
         $cashier = User::factory()->create([
             'email' => 'cashier@kady.sys',

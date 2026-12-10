@@ -198,6 +198,12 @@
                     <div class="flex items-center gap-2">
                       <p class="truncate text-sm font-bold text-[var(--text)]">{{ contact.name }}</p>
                       <span
+                        v-if="contact.is_from_website"
+                        class="inline-flex shrink-0 items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-400"
+                      >
+                        {{ $t('contacts.fromWebsiteBadge') }}
+                      </span>
+                      <span
                         v-if="activeRole === 'customer' && contact.is_supplier"
                         class="inline-flex shrink-0 items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-400"
                       >

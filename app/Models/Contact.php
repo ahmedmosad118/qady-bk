@@ -6,13 +6,15 @@ use App\Enums\ContactType;
 use App\Models\Concerns\LogsModelActivity;
 use Database\Factories\ContactFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Laravel\Sanctum\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 
 #[Fillable([
@@ -22,6 +24,7 @@ use Spatie\Activitylog\LogOptions;
     'phone',
     'mobile',
     'email',
+    'password',
     'tax_number',
     'tax_registration_type',
     'commercial_register',
@@ -30,17 +33,21 @@ use Spatie\Activitylog\LogOptions;
     'receivable_account_id',
     'payable_account_id',
     'is_active',
+    'is_from_website',
+    'last_login_at',
     'notes',
 ])]
-class Contact extends Model
+#[Hidden(['password'])]
+class Contact extends Authenticatable
 {
     /** @use HasFactory<ContactFactory> */
-    use HasFactory, LogsModelActivity, SoftDeletes;
+    use HasApiTokens, HasFactory, LogsModelActivity, SoftDeletes;
 
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
             ->logFillable()
+            ->logExcept(['password'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('contact');
@@ -60,6 +67,9 @@ class Contact extends Model
             'receivable_account_id' => 'integer',
             'payable_account_id' => 'integer',
             'is_active' => 'boolean',
+            'is_from_website' => 'boolean',
+            'last_login_at' => 'datetime',
+            'password' => 'hashed',
         ];
     }
 
@@ -200,6 +210,22 @@ class Contact extends Model
     public function payableAccount(): BelongsTo
     {
         return $this->belongsTo(Account::class, 'payable_account_id');
+    }
+
+    /**
+     * Scope to contacts registered via the public website.
+     */
+    public function scopeFromWebsite(Builder $query): Builder
+    {
+        return $query->where('is_from_website', true);
+    }
+
+    /**
+     * Coupon redemptions recorded for this contact.
+     */
+    public function couponUsages(): HasMany
+    {
+        return $this->hasMany(CouponUsage::class, 'contact_id');
     }
 
     /**

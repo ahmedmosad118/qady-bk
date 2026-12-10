@@ -13,6 +13,7 @@ use Spatie\Activitylog\LogOptions;
 
 #[Fillable([
     'contact_id',
+    'governorate_id',
     'label',
     'address',
     'city',
@@ -43,8 +44,17 @@ class ContactAddress extends Model
     protected function casts(): array
     {
         return [
+            'governorate_id' => 'integer',
             'is_default' => 'boolean',
         ];
+    }
+
+    /**
+     * The governorate (shipping zone) for this address.
+     */
+    public function governorate(): BelongsTo
+    {
+        return $this->belongsTo(Governorate::class);
     }
 
     /**

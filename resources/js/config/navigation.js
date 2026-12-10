@@ -2,6 +2,7 @@ import {
   BarChart3,
   BookOpen,
   Boxes,
+  Globe,
   Home,
   Landmark,
   ReceiptText,
@@ -126,6 +127,18 @@ export const navigation = [
           { label: 'nav.allPayments', to: '/payments' },
           { label: 'nav.paymentMethods', to: '/accounting/payment-methods', permission: 'accounting.settings.view' },
           { label: 'nav.accountingSettings', to: '/accounting/settings', permission: 'accounting.settings.view' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'onlineStore',
+    label: 'nav.onlineStoreGroup',
+    icon: Globe,
+    sections: [
+      {
+        items: [
+          { label: 'nav.storeManagement', to: '/store-management', permission: ['governorates.view', 'coupons.view'] },
         ],
       },
     ],

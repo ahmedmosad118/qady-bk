@@ -12,11 +12,13 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ContactAddressController;
 use App\Http\Controllers\Api\ContactController;
+use App\Http\Controllers\Api\CouponController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExcelController;
 use App\Http\Controllers\Api\Expense\ExpenseAttachmentController;
 use App\Http\Controllers\Api\Expense\ExpenseCategoryController;
 use App\Http\Controllers\Api\Expense\ExpenseController;
+use App\Http\Controllers\Api\GovernorateController;
 use App\Http\Controllers\Api\InventoryDocumentController;
 use App\Http\Controllers\Api\Payment\PaymentController;
 use App\Http\Controllers\Api\Payment\SupplierPaymentController;
@@ -34,6 +36,9 @@ use App\Http\Controllers\Api\Purchase\PurchaseOrderController;
 use App\Http\Controllers\Api\Purchase\PurchaseSettingController;
 use App\Http\Controllers\Api\StockMovementController;
 use App\Http\Controllers\Api\StocktakeController;
+use App\Http\Controllers\Api\Store\CustomerAddressController;
+use App\Http\Controllers\Api\Store\CustomerAuthController;
+use App\Http\Controllers\Api\Store\StoreCatalogController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WarehouseController;
 use App\Http\Controllers\Api\WarehouseStockController;
@@ -50,6 +55,28 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+// Storefront Public & Customer Routes
+Route::prefix('store')->group(function () {
+    Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('/governorates', [GovernorateController::class, 'storeList']);
+    Route::get('/categories', [StoreCatalogController::class, 'categories']);
+    Route::get('/books', [StoreCatalogController::class, 'books']);
+
+    Route::middleware(['auth:sanctum', 'customer.auth'])->group(function () {
+        Route::get('/auth/me', [CustomerAuthController::class, 'me']);
+        Route::put('/auth/profile', [CustomerAuthController::class, 'updateProfile']);
+        Route::post('/auth/change-password', [CustomerAuthController::class, 'changePassword'])->middleware('throttle:10,1');
+        Route::post('/auth/logout', [CustomerAuthController::class, 'logout']);
+
+        Route::get('/addresses', [CustomerAddressController::class, 'index']);
+        Route::post('/addresses', [CustomerAddressController::class, 'store']);
+        Route::put('/addresses/{address}', [CustomerAddressController::class, 'update']);
+        Route::patch('/addresses/{address}/default', [CustomerAddressController::class, 'setDefault']);
+        Route::delete('/addresses/{address}', [CustomerAddressController::class, 'destroy']);
+    });
+});
 
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
@@ -320,4 +347,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/{expense}/items/{item}/attachments/{attachment}/download', [ExpenseAttachmentController::class, 'download']);
         Route::delete('/{expense}/items/{item}/attachments/{attachment}', [ExpenseAttachmentController::class, 'destroy']);
     });
+
+    // Storefront Administration (Governorates & Coupons)
+    Route::apiResource('governorates', GovernorateController::class);
+    Route::apiResource('coupons', CouponController::class);
 });

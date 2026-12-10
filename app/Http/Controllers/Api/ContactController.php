@@ -43,6 +43,7 @@ class ContactController extends Controller implements HasMiddleware
             'type' => $request->input('type'),
             'is_customer' => $request->boolean('is_customer'),
             'is_supplier' => $request->boolean('is_supplier'),
+            'is_from_website' => $request->input('is_from_website'),
             'is_active' => $request->input('is_active'),
             'sort_by' => $request->input('sort_by'),
             'sort_order' => $request->input('sort_order'),
