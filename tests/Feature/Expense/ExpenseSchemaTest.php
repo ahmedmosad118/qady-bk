@@ -7,6 +7,7 @@ namespace Tests\Feature\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\User;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -162,6 +163,87 @@ class ExpenseSchemaTest extends TestCase
             'amount' => 50.00,
             'created_at' => now(),
             'updated_at' => now(),
+        ]);
+    }
+
+    public function test_sync_migration_upgrades_legacy_expense_schema_and_backfills_categories(): void
+    {
+        $user = User::factory()->create();
+        $category = ExpenseCategory::factory()->create();
+
+        Schema::withoutForeignKeyConstraints(function (): void {
+            Schema::dropIfExists('expense_item_attachments');
+            Schema::dropIfExists('expense_items');
+            Schema::dropIfExists('expenses');
+
+            Schema::create('expenses', function (Blueprint $table): void {
+                $table->id();
+                $table->string('expense_number', 100)->unique();
+                $table->foreignId('expense_category_id')
+                    ->constrained('expense_categories')
+                    ->restrictOnDelete();
+                $table->foreignId('contact_id')
+                    ->nullable()
+                    ->constrained('contacts')
+                    ->restrictOnDelete();
+                $table->date('expense_date');
+                $table->decimal('subtotal', 15, 2)->default(0);
+                $table->decimal('total', 15, 2)->default(0);
+                $table->enum('status', ['draft', 'posted', 'cancelled'])->default('draft');
+                $table->text('notes')->nullable();
+                $table->foreignId('created_by')
+                    ->constrained('users')
+                    ->restrictOnDelete();
+                $table->timestamps();
+            });
+
+            Schema::create('expense_items', function (Blueprint $table): void {
+                $table->id();
+                // Omit FK constraint in SQLite test setup so dropColumn() on `expenses` inside RefreshDatabase's transaction does not cascade-delete or block SQLite's table rebuild.
+                $table->unsignedBigInteger('expense_id');
+                $table->string('name', 255);
+                $table->text('description')->nullable();
+                $table->decimal('amount', 15, 2);
+                $table->timestamps();
+            });
+        });
+
+        $expenseId = DB::table('expenses')->insertGetId([
+            'expense_number' => 'EXP-LEGACY-0001',
+            'expense_category_id' => $category->id,
+            'contact_id' => null,
+            'expense_date' => '2026-12-10',
+            'subtotal' => 150.00,
+            'total' => 150.00,
+            'status' => 'posted',
+            'notes' => null,
+            'created_by' => $user->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $itemId = DB::table('expense_items')->insertGetId([
+            'expense_id' => $expenseId,
+            'name' => 'Legacy internet bill',
+            'description' => null,
+            'amount' => 150.00,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $migration = require database_path('migrations/2026_12_14_000001_sync_expenses_and_expense_items_to_target_schema.php');
+        $migration->up();
+
+        $this->assertFalse(Schema::hasColumn('expenses', 'expense_category_id'));
+        $this->assertTrue(Schema::hasColumns('expenses', ['journal_id', 'posted_by', 'posted_at']));
+
+        $this->assertFalse(Schema::hasColumn('expense_items', 'name'));
+        $this->assertTrue(Schema::hasColumns('expense_items', ['account_id', 'expense_category_id', 'reference_number']));
+
+        $this->assertDatabaseHas('expense_items', [
+            'id' => $itemId,
+            'expense_category_id' => $category->id,
+            'description' => 'Legacy internet bill',
         ]);
     }
 }

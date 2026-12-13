@@ -207,8 +207,8 @@ class ReportsApiTest extends TestCase
         ]);
 
         $fiscalYear = FiscalYear::create([
-            'name' => 'FY ' . now()->year,
-            'code' => 'FY' . now()->year,
+            'name' => 'FY '.now()->year,
+            'code' => 'FY'.now()->year,
             'start_date' => now()->startOfYear()->toDateString(),
             'end_date' => now()->endOfYear()->toDateString(),
             'status' => FiscalYearStatus::Open->value,

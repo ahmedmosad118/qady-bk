@@ -178,7 +178,7 @@ class SalesReportService
         if ($groupBy === 'cashier') {
             $query->leftJoin('users', 'users.id', '=', 'pos_sales.created_by')
                 ->selectRaw(
-                    "COALESCE(pos_sales.created_by, 0) as group_key, ".
+                    'COALESCE(pos_sales.created_by, 0) as group_key, '.
                     "COALESCE(users.name, '-') as group_label, ".
                     "'' as secondary_label, ".
                     'COUNT(pos_sales.id) as invoices_count, '.
@@ -195,7 +195,7 @@ class SalesReportService
         } else {
             $query->leftJoin('payment_methods', 'payment_methods.id', '=', 'pos_sales.payment_method_id')
                 ->selectRaw(
-                    "COALESCE(pos_sales.payment_method_id, 0) as group_key, ".
+                    'COALESCE(pos_sales.payment_method_id, 0) as group_key, '.
                     "COALESCE(payment_methods.name, '-') as group_label, ".
                     "COALESCE(payment_methods.type, '') as secondary_label, ".
                     'COUNT(pos_sales.id) as invoices_count, '.
