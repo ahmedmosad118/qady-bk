@@ -227,18 +227,129 @@
       </div>
     </div>
 
-    <!-- Tab 3: Orders (Temporary Placeholder) -->
-    <div v-else class="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-16 text-center">
-      <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--crimson)]/10 text-[var(--crimson)]">
-        <Package class="h-7 w-7" aria-hidden="true" />
+    <!-- Tab 3: Orders -->
+    <div v-else class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+      <FilterToolbar
+        v-model:search="orderFilters.search"
+        search-placeholder="بحث برقم الطلب، العميل، أو الهاتف..."
+        :active-filters-count="orderActiveFiltersCount"
+        @search="debouncedLoadOrders"
+        @apply="loadOrders(1)"
+        @reset="resetOrderFilters"
+      >
+        <div>
+          <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('common.status') }}</label>
+          <select
+            v-model="orderFilters.status"
+            class="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none transition focus:border-[var(--crimson)] focus:ring-4 focus:ring-[var(--crimson-soft)]"
+          >
+            <option value="">كل الحالات</option>
+            <option v-for="(label, key) in orderStatusLabels" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </div>
+
+        <template #actions>
+          <button
+            type="button"
+            class="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-xs font-bold text-[var(--text)] hover:bg-[var(--card)] cursor-pointer"
+            @click="loadOrders(orderMeta.current_page)"
+          >
+            <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{{ $t('common.refresh') }}</span>
+          </button>
+        </template>
+      </FilterToolbar>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-start text-sm">
+          <thead class="border-b border-[var(--border)] bg-[var(--bg)] text-xs font-bold text-[var(--muted)]">
+            <tr>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">رقم الطلب</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">العميل</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">المحافظة</th>
+              <th class="px-5 py-3.5 text-center whitespace-nowrap">الأصناف</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">الإجمالي</th>
+              <th class="px-5 py-3.5 text-center whitespace-nowrap">{{ $t('common.status') }}</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">التاريخ</th>
+              <th class="px-5 py-3.5 text-end whitespace-nowrap">{{ $t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border)]">
+            <tr v-if="orderLoading">
+              <td colspan="8" class="py-12 text-center text-sm text-[var(--muted)]">{{ $t('common.loading') }}</td>
+            </tr>
+            <tr v-else-if="orders.length === 0">
+              <td colspan="8" class="py-12 text-center text-sm text-[var(--muted)]">{{ $t('common.noData') }}</td>
+            </tr>
+            <tr v-for="order in orders" v-else :key="order.id" class="transition-colors hover:bg-[var(--bg)]/60">
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <button
+                  type="button"
+                  class="font-mono text-xs font-extrabold text-[var(--text)] hover:text-[var(--crimson)] hover:underline cursor-pointer"
+                  @click="openOrderModal(order)"
+                >
+                  <span dir="ltr" class="inline-block">{{ order.order_number }}</span>
+                </button>
+              </td>
+              <td class="px-5 py-3.5">
+                <div class="font-bold text-[var(--text)] whitespace-nowrap">{{ order.customer_name }}</div>
+                <div class="mt-0.5 text-xs text-[var(--muted)]">
+                  <span dir="ltr" class="inline-block font-mono">{{ order.phone }}</span>
+                </div>
+              </td>
+              <td class="px-5 py-3.5 text-[var(--text)] whitespace-nowrap">{{ order.governorate_name || '—' }}</td>
+              <td class="px-5 py-3.5 text-center font-semibold tabular-nums whitespace-nowrap">{{ order.items_count }}</td>
+              <td class="px-5 py-3.5 font-bold text-[var(--text)] tabular-nums whitespace-nowrap">{{ order.total }} {{ $t('common.currency') }}</td>
+              <td class="px-5 py-3.5 text-center whitespace-nowrap">
+                <span
+                  class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold"
+                  :class="orderStatusClasses[order.status] || 'bg-slate-500/10 text-slate-600'"
+                >
+                  {{ orderStatusLabels[order.status] || order.status }}
+                </span>
+              </td>
+              <td class="px-5 py-3.5 text-xs text-[var(--muted)] whitespace-nowrap">{{ formatDate(order.created_at) }}</td>
+              <td class="px-5 py-3.5 text-end whitespace-nowrap">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs font-bold text-[var(--text)] transition-colors hover:border-[var(--crimson)] hover:text-[var(--crimson)] cursor-pointer"
+                  @click="openOrderModal(order)"
+                >
+                  <Eye class="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>التفاصيل</span>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <h3 class="text-lg font-extrabold text-[var(--text)]">{{ $t('storeManagement.ordersTab') }}</h3>
-      <p class="mt-2 max-w-md text-sm text-[var(--muted)]">{{ $t('storeManagement.ordersComingSoon') }}</p>
+
+      <div v-if="orderMeta.last_page > 1" class="flex items-center justify-between border-t border-[var(--border)] px-5 py-3 text-xs text-[var(--muted)]">
+        <span>{{ $t('common.page') }} {{ orderMeta.current_page }} / {{ orderMeta.last_page }} ({{ orderMeta.total }})</span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="orderMeta.current_page <= 1"
+            class="rounded-lg border border-[var(--border)] px-3 py-1.5 font-bold disabled:opacity-40 cursor-pointer"
+            @click="loadOrders(orderMeta.current_page - 1)"
+          >
+            {{ $t('common.previous') }}
+          </button>
+          <button
+            type="button"
+            :disabled="orderMeta.current_page >= orderMeta.last_page"
+            class="rounded-lg border border-[var(--border)] px-3 py-1.5 font-bold disabled:opacity-40 cursor-pointer"
+            @click="loadOrders(orderMeta.current_page + 1)"
+          >
+            {{ $t('common.next') }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Governorate Modal -->
     <AppModal
-      :is-open="govModal.open"
+      :open="govModal.open"
       :title="govModal.editing ? $t('storeManagement.editGovernorate') : $t('storeManagement.newGovernorate')"
       @close="govModal.open = false"
     >
@@ -307,7 +418,7 @@
 
     <!-- Coupon Modal -->
     <AppModal
-      :is-open="couponModal.open"
+      :open="couponModal.open"
       :title="couponModal.editing ? $t('storeManagement.editCoupon') : $t('storeManagement.newCoupon')"
       @close="couponModal.open = false"
     >
@@ -414,17 +525,136 @@
         </div>
       </form>
     </AppModal>
+
+    <!-- Order Details & Status Drawer -->
+    <AppDrawer
+      :open="orderModal.open"
+      :title="orderModal.order ? `تفاصيل الطلب ${orderModal.order.order_number}` : 'تفاصيل الطلب'"
+      side="end"
+      width-class="max-w-2xl"
+      @close="orderModal.open = false"
+    >
+      <div v-if="orderModal.order" class="space-y-5 text-sm">
+        <div class="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:grid-cols-2">
+          <div>
+            <span class="block text-xs text-[var(--muted)]">العميل</span>
+            <strong class="text-[var(--text)]">{{ orderModal.order.customer_name }}</strong>
+          </div>
+          <div>
+            <span class="block text-xs text-[var(--muted)]">رقم الهاتف</span>
+            <strong class="text-[var(--text)]" dir="ltr">{{ orderModal.order.phone }}</strong>
+          </div>
+          <div>
+            <span class="block text-xs text-[var(--muted)]">المحافظة والمنطقة</span>
+            <strong class="text-[var(--text)]">
+              {{ orderModal.order.governorate_name || '—' }}
+              <template v-if="orderModal.order.city"> · {{ orderModal.order.city }}</template>
+            </strong>
+          </div>
+          <div>
+            <span class="block text-xs text-[var(--muted)]">طريقة الدفع</span>
+            <strong class="text-[var(--text)]">{{ orderModal.order.payment_method === 'card' ? 'بطاقة بنكية / إنستاباي' : 'الدفع عند الاستلام' }}</strong>
+          </div>
+          <div class="sm:col-span-2">
+            <span class="block text-xs text-[var(--muted)]">العنوان بالتفصيل</span>
+            <strong class="text-[var(--text)]">{{ orderModal.order.address }}</strong>
+          </div>
+        </div>
+
+        <div class="overflow-hidden rounded-xl border border-[var(--border)]">
+          <table class="w-full text-start text-xs">
+            <thead class="border-b border-[var(--border)] bg-[var(--bg)] font-bold text-[var(--muted)]">
+              <tr>
+                <th class="px-3 py-2.5 text-start">الكتاب</th>
+                <th class="px-3 py-2.5 text-center">الكمية</th>
+                <th class="px-3 py-2.5 text-start">السعر</th>
+                <th class="px-3 py-2.5 text-end">الإجمالي</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              <tr v-for="item in orderModal.order.items" :key="item.id">
+                <td class="px-3 py-2.5 font-semibold text-[var(--text)]">{{ item.product_name }}</td>
+                <td class="px-3 py-2.5 text-center">{{ item.qty }}</td>
+                <td class="px-3 py-2.5">{{ item.unit_price }} {{ $t('common.currency') }}</td>
+                <td class="px-3 py-2.5 text-end font-bold">{{ item.line_total }} {{ $t('common.currency') }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[var(--muted)]">المجموع الفرعي</span>
+            <span class="font-bold">{{ orderModal.order.subtotal }} {{ $t('common.currency') }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--muted)]">الشحن</span>
+            <span class="font-bold">{{ orderModal.order.shipping_fee }} {{ $t('common.currency') }}</span>
+          </div>
+          <div v-if="orderModal.order.discount_amount > 0" class="flex justify-between text-emerald-600">
+            <span>الخصم ({{ orderModal.order.coupon_code }})</span>
+            <span class="font-bold">- {{ orderModal.order.discount_amount }} {{ $t('common.currency') }}</span>
+          </div>
+          <div class="flex justify-between border-t border-[var(--border)] pt-2 text-sm font-extrabold text-[var(--crimson)]">
+            <span>الإجمالي المستحق</span>
+            <span>{{ orderModal.order.total }} {{ $t('common.currency') }}</span>
+          </div>
+        </div>
+
+        <form class="space-y-3 border-t border-[var(--border)] pt-4" @submit.prevent="saveOrderStatus">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label class="mb-1 block text-xs font-bold text-[var(--text)]">تحديث حالة الطلب</label>
+              <select
+                v-model="orderStatusForm.status"
+                class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+              >
+                <option v-for="(label, key) in orderStatusLabels" :key="key" :value="key">{{ label }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-bold text-[var(--text)]">ملاحظات (اختياري)</label>
+              <input
+                v-model="orderStatusForm.notes"
+                type="text"
+                class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                placeholder="ملاحظات داخلية أو للتوصيل..."
+              />
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2">
+            <button
+              type="button"
+              class="h-10 rounded-xl border border-[var(--border)] px-4 text-xs font-bold text-[var(--text)] cursor-pointer"
+              @click="orderModal.open = false"
+            >
+              {{ $t('common.cancel') }}
+            </button>
+            <button
+              type="submit"
+              :disabled="orderSaving"
+              class="h-10 rounded-xl bg-[var(--crimson)] px-5 text-xs font-bold text-white hover:bg-[var(--crimson-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              {{ orderSaving ? $t('common.saving') : 'حفظ الحالة' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </AppDrawer>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { MapPin, Package, Pencil, Plus, RefreshCw, TicketPercent, Trash2 } from 'lucide-vue-next';
+import { Eye, MapPin, Package, Pencil, Plus, RefreshCw, TicketPercent, Trash2 } from 'lucide-vue-next';
 import api from '../../services/api';
 import { formatDate } from '../../utils/date';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import AppModal from '../../components/ui/AppModal.vue';
+import AppDrawer from '../../components/ui/AppDrawer.vue';
+import FilterToolbar from '../../components/ui/FilterToolbar.vue';
 import alert from '../../services/alert';
 
 const { t } = useI18n();
@@ -465,6 +695,91 @@ const couponForm = reactive({
 
 let govTimer = null;
 let couponTimer = null;
+let orderTimer = null;
+
+// Orders state
+const orders = ref([]);
+const orderLoading = ref(false);
+const orderSaving = ref(false);
+const orderFilters = reactive({ search: '', status: '' });
+const orderActiveFiltersCount = computed(() => (orderFilters.status ? 1 : 0));
+const orderMeta = reactive({ current_page: 1, last_page: 1, total: 0 });
+const orderModal = reactive({ open: false, order: null });
+const orderStatusForm = reactive({ status: 'pending', notes: '' });
+
+const orderStatusLabels = {
+  pending: 'قيد المراجعة',
+  confirmed: 'مؤكد',
+  processing: 'قيد التجهيز',
+  shipped: 'تم الشحن',
+  delivered: 'تم التسليم',
+  cancelled: 'ملغي',
+};
+
+const orderStatusClasses = {
+  pending: 'bg-amber-500/10 text-amber-700',
+  confirmed: 'bg-sky-500/10 text-sky-700',
+  processing: 'bg-indigo-500/10 text-indigo-700',
+  shipped: 'bg-purple-500/10 text-purple-700',
+  delivered: 'bg-emerald-500/10 text-emerald-700',
+  cancelled: 'bg-red-500/10 text-red-700',
+};
+
+const debouncedLoadOrders = () => {
+  clearTimeout(orderTimer);
+  orderTimer = setTimeout(() => loadOrders(1), 300);
+};
+
+const resetOrderFilters = () => {
+  orderFilters.search = '';
+  orderFilters.status = '';
+  loadOrders(1);
+};
+
+const loadOrders = async (page = 1) => {
+  orderLoading.value = true;
+  try {
+    const { data } = await api.get('/store/orders', {
+      params: {
+        page,
+        per_page: 15,
+        search: orderFilters.search || undefined,
+        status: orderFilters.status || undefined,
+      },
+    });
+    orders.value = data.data || [];
+    Object.assign(orderMeta, data.meta || { current_page: 1, last_page: 1, total: 0 });
+  } catch {
+    alert.error({ title: t('common.errorTitle') });
+  } finally {
+    orderLoading.value = false;
+  }
+};
+
+const openOrderModal = (order) => {
+  orderModal.order = order;
+  orderStatusForm.status = order.status || 'pending';
+  orderStatusForm.notes = order.notes || '';
+  orderModal.open = true;
+};
+
+const saveOrderStatus = async () => {
+  if (!orderModal.order) return;
+  orderSaving.value = true;
+  try {
+    await api.patch(`/store/orders/${orderModal.order.id}/status`, {
+      status: orderStatusForm.status,
+      notes: orderStatusForm.notes || null,
+    });
+    alert.success({ title: t('common.successSave') });
+    orderModal.open = false;
+    await loadOrders(orderMeta.current_page);
+  } catch {
+    alert.error({ title: t('common.errorTitle') });
+  } finally {
+    orderSaving.value = false;
+  }
+};
 
 const debouncedLoadGovernorates = () => {
   clearTimeout(govTimer);
@@ -599,5 +914,6 @@ const deleteCoupon = async (coupon) => {
 onMounted(() => {
   loadGovernorates(1);
   loadCoupons(1);
+  loadOrders(1);
 });
 </script>

@@ -76,6 +76,10 @@ class CouponService
     {
         return Coupon::query()
             ->availableForContact($contactId)
+            ->withCount([
+                'usages',
+                'usages as customer_used_count' => fn ($q) => $q->where('contact_id', $contactId),
+            ])
             ->orderBy('ends_at')
             ->orderBy('id')
             ->get([
@@ -87,9 +91,25 @@ class CouponService
                 'discount_value',
                 'min_order_amount',
                 'max_discount_amount',
+                'usage_limit',
+                'usage_limit_per_customer',
                 'starts_at',
                 'ends_at',
-            ]);
+            ])
+            ->each(function (Coupon $coupon): void {
+                $usedByCustomer = (int) ($coupon->customer_used_count ?? 0);
+                $remaining = $coupon->usage_limit_per_customer !== null
+                    ? max(0, $coupon->usage_limit_per_customer - $usedByCustomer)
+                    : null;
+
+                if ($coupon->usage_limit !== null) {
+                    $globalRemaining = max(0, $coupon->usage_limit - (int) ($coupon->usages_count ?? 0));
+                    $remaining = $remaining !== null ? min($remaining, $globalRemaining) : $globalRemaining;
+                }
+
+                $coupon->setAttribute('used_count', $usedByCustomer);
+                $coupon->setAttribute('remaining_uses', $remaining);
+            });
     }
 
     /**

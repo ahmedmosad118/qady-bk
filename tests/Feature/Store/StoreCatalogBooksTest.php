@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Store;
 
 use App\Models\Product;
+use App\Models\ProductCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -84,5 +85,44 @@ class StoreCatalogBooksTest extends TestCase
             ->assertJsonPath('data.0.pages_count', null)
             ->assertJsonPath('data.0.description', 'الفقه المقارن')
             ->assertJsonPath('data.0.toc', []);
+    }
+
+    public function test_books_endpoint_supports_optional_pagination(): void
+    {
+        Product::factory()->visibleInShop()->count(5)->create();
+
+        $this->getJson('/api/store/books?page=1&per_page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 3)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 5)
+            ->assertJsonPath('meta.has_more', true);
+
+        $this->getJson('/api/store/books?page=3&per_page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.current_page', 3)
+            ->assertJsonPath('meta.has_more', false);
+    }
+
+    public function test_categories_endpoint_supports_optional_pagination(): void
+    {
+        foreach (range(1, 5) as $idx) {
+            ProductCategory::create([
+                'name' => "قسم {$idx}",
+                'is_active' => true,
+            ]);
+        }
+
+        $this->getJson('/api/store/categories?page=1&per_page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 3)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 5)
+            ->assertJsonPath('meta.has_more', true);
     }
 }

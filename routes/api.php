@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\Pos\PosSaleController;
 use App\Http\Controllers\Api\Pos\PosShiftController;
 use App\Http\Controllers\Api\ProductCategoryController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\Purchase\PurchaseInvoiceController;
 use App\Http\Controllers\Api\Purchase\PurchaseOrderController;
 use App\Http\Controllers\Api\Purchase\PurchaseSettingController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\Api\StocktakeController;
 use App\Http\Controllers\Api\Store\CustomerAddressController;
 use App\Http\Controllers\Api\Store\CustomerAuthController;
 use App\Http\Controllers\Api\Store\StoreCatalogController;
+use App\Http\Controllers\Api\Store\StoreOrderController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WarehouseController;
 use App\Http\Controllers\Api\WarehouseStockController;
@@ -56,6 +58,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
+Route::post('/orders', [StoreOrderController::class, 'store'])->middleware('throttle:20,1');
+Route::get('/orders', [StoreOrderController::class, 'myOrders'])->middleware(['auth:sanctum', 'customer.auth']);
+
 // Storefront Public & Customer Routes
 Route::prefix('store')->group(function () {
     Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
@@ -64,8 +69,10 @@ Route::prefix('store')->group(function () {
     Route::get('/categories', [StoreCatalogController::class, 'categories']);
     Route::get('/books', [StoreCatalogController::class, 'books']);
     Route::get('/books/{product}/related', [StoreCatalogController::class, 'relatedBooks'])->whereNumber('product');
+    Route::post('/orders', [StoreOrderController::class, 'store'])->middleware('throttle:20,1');
 
     Route::middleware(['auth:sanctum', 'customer.auth'])->group(function () {
+        Route::post('/coupons/validate', [StoreOrderController::class, 'validateCoupon'])->middleware('throttle:20,1');
         Route::get('/auth/me', [CustomerAuthController::class, 'me']);
         Route::put('/auth/profile', [CustomerAuthController::class, 'updateProfile']);
         Route::post('/auth/change-password', [CustomerAuthController::class, 'changePassword'])->middleware('throttle:10,1');
@@ -88,6 +95,17 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Executive Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index']);
+
+    // Reports Center
+    Route::prefix('reports')->group(function () {
+        Route::get('/sales-summary', [ReportController::class, 'salesSummary']);
+        Route::get('/shifts', [ReportController::class, 'shifts']);
+        Route::get('/inventory-valuation', [ReportController::class, 'inventoryValuation']);
+        Route::get('/trial-balance', [ReportController::class, 'trialBalance']);
+        Route::get('/account-statement', [ReportController::class, 'accountStatement']);
+        Route::get('/aging', [ReportController::class, 'aging']);
+        Route::get('/export/{report}', [ReportController::class, 'export']);
+    });
 
     // Users Management
     Route::get('/users', [UserController::class, 'index']);
@@ -349,7 +367,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::delete('/{expense}/items/{item}/attachments/{attachment}', [ExpenseAttachmentController::class, 'destroy']);
     });
 
-    // Storefront Administration (Governorates & Coupons)
+    // Storefront Administration (Governorates, Coupons & Orders)
     Route::apiResource('governorates', GovernorateController::class);
     Route::apiResource('coupons', CouponController::class);
+    Route::get('/store/orders', [StoreOrderController::class, 'index']);
+    Route::get('/store/orders/{storeOrder}', [StoreOrderController::class, 'show'])->whereNumber('storeOrder');
+    Route::patch('/store/orders/{storeOrder}/status', [StoreOrderController::class, 'updateStatus'])->whereNumber('storeOrder');
 });

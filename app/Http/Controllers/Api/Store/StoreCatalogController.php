@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Services\Store\StoreBookPresenter;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,10 +20,11 @@ class StoreCatalogController extends Controller
 
     /**
      * Public storefront parent categories with active subcategories and visible book counts.
+     * Supports optional pagination via ?page= and ?per_page= while preserving the full list when omitted.
      */
-    public function categories(): JsonResponse
+    public function categories(Request $request): JsonResponse
     {
-        $parents = ProductCategory::query()
+        $query = ProductCategory::query()
             ->active()
             ->whereNull('parent_id')
             ->with([
@@ -34,10 +36,9 @@ class StoreCatalogController extends Controller
                     ->orderBy('name'),
             ])
             ->withCount(['products as direct_books_count' => fn ($pq) => $pq->visibleInShop()])
-            ->orderBy('name')
-            ->get();
+            ->orderBy('name');
 
-        $data = $parents->map(function (ProductCategory $parent): array {
+        $mapCategory = function (ProductCategory $parent): array {
             $children = $parent->children->map(fn (ProductCategory $child): array => [
                 'id' => $child->id,
                 'name' => $child->name,
@@ -56,11 +57,15 @@ class StoreCatalogController extends Controller
                 'books_count' => $totalCount,
                 'children' => $children,
             ];
-        })->values();
+        };
+
+        if ($request->has('page') || $request->has('per_page')) {
+            return $this->paginatedResponse($query->paginate($this->resolvePerPage($request)), $mapCategory);
+        }
 
         return response()->json([
             'success' => true,
-            'data' => $data,
+            'data' => $query->get()->map($mapCategory)->values(),
         ]);
     }
 
@@ -116,6 +121,13 @@ class StoreCatalogController extends Controller
             default => $query->orderByDesc('id'),
         };
 
+        if ($request->has('page') || $request->has('per_page')) {
+            return $this->paginatedResponse(
+                $query->paginate($this->resolvePerPage($request)),
+                fn (Product $product): array => $this->bookPresenter->present($product),
+            );
+        }
+
         $books = $query->limit(200)->get()
             ->map(fn (Product $product): array => $this->bookPresenter->present($product))
             ->values();
@@ -123,6 +135,26 @@ class StoreCatalogController extends Controller
         return response()->json([
             'success' => true,
             'data' => $books,
+        ]);
+    }
+
+    private function resolvePerPage(Request $request): int
+    {
+        return max(1, min(100, $request->integer('per_page', 12)));
+    }
+
+    private function paginatedResponse(LengthAwarePaginator $paginator, callable $mapper): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => $paginator->getCollection()->map($mapper)->values(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'has_more' => $paginator->hasMorePages(),
+            ],
         ]);
     }
 

@@ -37,6 +37,7 @@ import JournalEntriesView from '../views/accounting/JournalEntriesView.vue';
 import AccountingSettingsView from '../views/accounting/AccountingSettingsView.vue';
 import SettingsView from '../views/settings/SettingsView.vue';
 import StoreManagementView from '../views/store/StoreManagementView.vue';
+import ReportsView from '../views/reports/ReportsView.vue';
 import ComingSoonView from '../views/ComingSoonView.vue';
 
 /**
@@ -226,7 +227,7 @@ const routes = [
       {
         path: 'reports',
         name: 'reports',
-        component: ComingSoonView,
+        component: ReportsView,
         meta: { titleKey: 'nav.reports' },
       },
       {
