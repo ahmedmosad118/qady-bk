@@ -13,6 +13,14 @@ return [
         'selling_price_gt' => 'The selling price must be greater than the purchase price.',
         'category_id_exists' => 'The selected category does not exist or is unavailable.',
         'publication_year_range' => 'The publication year must be between 1000 and 2100.',
+        'pages_count_range' => 'The number of pages must be a whole number between 1 and 100000.',
+        'volumes_count_range' => 'The number of volumes must be a whole number between 1 and 1000.',
+        'language_max' => 'The language may not exceed 100 characters.',
+        'paper_type_max' => 'The paper type may not exceed 100 characters.',
+        'binding_type_max' => 'The binding type may not exceed 100 characters.',
+        'size_max' => 'The size may not exceed 50 characters.',
+        'table_of_contents_max' => 'The table of contents is too long.',
+        'description_max' => 'The description is too long.',
     ],
 
     'barcode_print' => [

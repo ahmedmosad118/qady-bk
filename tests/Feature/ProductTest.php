@@ -220,6 +220,69 @@ class ProductTest extends TestCase
         ]);
     }
 
+    public function test_book_details_are_stored_on_create_and_changed_on_update(): void
+    {
+        $this->actingUser();
+
+        $details = [
+            'pages_count' => 640,
+            'language' => 'العربية',
+            'volumes_count' => 3,
+            'paper_type' => 'شاموا',
+            'binding_type' => 'مجلد فاخر',
+            'size' => '17×24',
+            'table_of_contents' => "الباب الأول: العقود\nالباب الثاني: الالتزامات",
+            'description' => 'شرح موسع للقانون المدني.',
+        ];
+
+        $response = $this->postJson('/api/products', $this->validPayload($details));
+
+        $response->assertCreated()
+            ->assertJsonPath('data.pages_count', 640)
+            ->assertJsonPath('data.volumes_count', 3)
+            ->assertJsonPath('data.binding_type', 'مجلد فاخر');
+
+        $productId = $response->json('data.id');
+        $this->assertDatabaseHas('products', ['id' => $productId, ...$details]);
+
+        $this->putJson("/api/products/{$productId}", $this->validPayload([
+            ...$details,
+            'pages_count' => 700,
+            'language' => 'الإنجليزية',
+            'description' => '',
+            'table_of_contents' => '   ',
+        ]))->assertOk()
+            ->assertJsonPath('data.pages_count', 700)
+            ->assertJsonPath('data.description', null);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'pages_count' => 700,
+            'language' => 'الإنجليزية',
+            'description' => null,
+            'table_of_contents' => null,
+        ]);
+    }
+
+    public function test_book_details_are_validated(): void
+    {
+        $this->actingUser();
+
+        $this->postJson('/api/products', $this->validPayload([
+            'pages_count' => 0,
+            'volumes_count' => 'كثير',
+            'language' => str_repeat('ع', 101),
+            'paper_type' => str_repeat('ع', 101),
+            'binding_type' => str_repeat('ع', 101),
+            'size' => str_repeat('ع', 51),
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'pages_count', 'volumes_count', 'language', 'paper_type', 'binding_type', 'size',
+            ]);
+
+        $this->assertDatabaseCount('products', 0);
+    }
+
     public function test_soft_deleting_a_product_keeps_related_records(): void
     {
         $this->actingUser();

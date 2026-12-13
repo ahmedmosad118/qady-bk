@@ -15,6 +15,8 @@ use Spatie\Activitylog\LogOptions;
 #[Fillable([
     'category_id', 'name', 'barcode', 'author', 'publisher',
     'edition', 'publication_year', 'cover_image',
+    'pages_count', 'language', 'volumes_count', 'paper_type', 'binding_type', 'size',
+    'table_of_contents', 'description',
     'purchase_price', 'selling_price', 'is_active', 'show_in_shop',
 ])]
 class Product extends Model
@@ -40,6 +42,8 @@ class Product extends Model
         return [
             'is_active' => 'boolean',
             'show_in_shop' => 'boolean',
+            'pages_count' => 'integer',
+            'volumes_count' => 'integer',
         ];
     }
 

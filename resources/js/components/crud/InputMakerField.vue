@@ -36,7 +36,7 @@
         :value="modelValue"
         @input="$emit('update:modelValue', $event.target.value)"
         :placeholder="formatLabel(field.placeholder) || formatLabel(field.label)"
-        :rows="3"
+        :rows="field.rows || 3"
         :required="field.required"
         :disabled="field.readonly"
         class="w-full rounded-xl border py-2.5 px-3.5 text-sm font-medium text-gray-900 outline-hidden transition-all dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500"

@@ -29,6 +29,14 @@ class StoreProductRequest extends FormRequest
             'edition' => ['nullable', 'string', 'max:100'],
             'publication_year' => ['nullable', 'integer', 'min:1000', 'max:2100'],
             'cover_image' => ['nullable', 'string', 'max:255'],
+            'pages_count' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'language' => ['nullable', 'string', 'max:100'],
+            'volumes_count' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'paper_type' => ['nullable', 'string', 'max:100'],
+            'binding_type' => ['nullable', 'string', 'max:100'],
+            'size' => ['nullable', 'string', 'max:50'],
+            'table_of_contents' => ['nullable', 'string', 'max:65000'],
+            'description' => ['nullable', 'string', 'max:65000'],
             'purchase_price' => ['required', 'numeric', 'min:0', 'max:9999999999'],
             'selling_price' => [
                 'required', 'numeric', 'min:0',
@@ -69,6 +77,18 @@ class StoreProductRequest extends FormRequest
             'publication_year.integer' => $l['publication_year_range'],
             'publication_year.min' => $l['publication_year_range'],
             'publication_year.max' => $l['publication_year_range'],
+            'pages_count.integer' => $l['pages_count_range'],
+            'pages_count.min' => $l['pages_count_range'],
+            'pages_count.max' => $l['pages_count_range'],
+            'volumes_count.integer' => $l['volumes_count_range'],
+            'volumes_count.min' => $l['volumes_count_range'],
+            'volumes_count.max' => $l['volumes_count_range'],
+            'language.max' => $l['language_max'],
+            'paper_type.max' => $l['paper_type_max'],
+            'binding_type.max' => $l['binding_type_max'],
+            'size.max' => $l['size_max'],
+            'table_of_contents.max' => $l['table_of_contents_max'],
+            'description.max' => $l['description_max'],
         ];
     }
 
@@ -78,7 +98,13 @@ class StoreProductRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
-        foreach (['barcode', 'author', 'publisher', 'edition', 'cover_image'] as $field) {
+        $nullableFields = [
+            'barcode', 'author', 'publisher', 'edition', 'cover_image',
+            'pages_count', 'language', 'volumes_count', 'paper_type', 'binding_type', 'size',
+            'table_of_contents', 'description',
+        ];
+
+        foreach ($nullableFields as $field) {
             if (is_string($this->input($field)) && trim($this->input($field)) === '') {
                 $this->merge([$field => null]);
             }
