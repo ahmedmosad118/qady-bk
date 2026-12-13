@@ -60,7 +60,7 @@ class StoreCatalogController extends Controller
         };
 
         if ($request->has('page') || $request->has('per_page')) {
-            return $this->paginatedResponse($query->paginate($this->resolvePerPage($request)), $mapCategory);
+            return $this->mappedPaginatedResponse($query->paginate($this->resolvePerPage($request)), $mapCategory);
         }
 
         return response()->json([
@@ -122,7 +122,7 @@ class StoreCatalogController extends Controller
         };
 
         if ($request->has('page') || $request->has('per_page')) {
-            return $this->paginatedResponse(
+            return $this->mappedPaginatedResponse(
                 $query->paginate($this->resolvePerPage($request)),
                 fn (Product $product): array => $this->bookPresenter->present($product),
             );
@@ -143,7 +143,7 @@ class StoreCatalogController extends Controller
         return max(1, min(100, $request->integer('per_page', 12)));
     }
 
-    private function paginatedResponse(LengthAwarePaginator $paginator, callable $mapper): JsonResponse
+    private function mappedPaginatedResponse(LengthAwarePaginator $paginator, callable $mapper): JsonResponse
     {
         return response()->json([
             'success' => true,
