@@ -70,6 +70,7 @@ return [
         'table_of_contents' => 'Table of Contents',
         'purchase_price' => 'Purchase Price',
         'selling_price' => 'Selling Price',
+        'discount_price' => 'Discounted Price',
         'is_active' => 'Active',
         'show_in_shop' => 'Show in Shop',
         'is_default' => 'Default',

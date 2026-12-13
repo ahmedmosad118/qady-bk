@@ -8,6 +8,11 @@ use Illuminate\Validation\Rule;
 
 class StoreProductRequest extends FormRequest
 {
+    /**
+     * Maximum number of manually related ("you may also like") books per product.
+     */
+    public const int MAX_RELATED_PRODUCTS = 20;
+
     public function authorize(): bool
     {
         return true;
@@ -43,6 +48,17 @@ class StoreProductRequest extends FormRequest
                 Rule::when(is_numeric($this->input('purchase_price')), 'gt:purchase_price'),
                 'max:9999999999',
             ],
+            'discount_price' => [
+                'nullable', 'numeric', 'min:0',
+                Rule::when(is_numeric($this->input('selling_price')), 'lt:selling_price'),
+                Rule::when(is_numeric($this->input('purchase_price')), 'gt:purchase_price'),
+                'max:9999999999',
+            ],
+            'related_product_ids' => ['sometimes', 'array', 'max:'.self::MAX_RELATED_PRODUCTS],
+            'related_product_ids.*' => [
+                'integer', 'distinct',
+                Rule::exists('products', 'id')->whereNull('deleted_at'),
+            ],
             'is_active' => ['required', 'boolean'],
             'show_in_shop' => ['sometimes', 'boolean'],
             'category_id' => [
@@ -73,7 +89,18 @@ class StoreProductRequest extends FormRequest
             'selling_price.numeric' => $l['selling_price_required'],
             'selling_price.min' => $l['selling_price_min'],
             'selling_price.gt' => $l['selling_price_gt'],
+            'discount_price.numeric' => $l['discount_price_numeric'],
+            'discount_price.min' => $l['discount_price_numeric'],
+            'discount_price.max' => $l['discount_price_numeric'],
+            'discount_price.lt' => $l['discount_price_lt_selling'],
+            'discount_price.gt' => $l['discount_price_gt_purchase'],
             'category_id.exists' => $l['category_id_exists'],
+            'related_product_ids.array' => $l['related_products_invalid'],
+            'related_product_ids.max' => $l['related_products_max'],
+            'related_product_ids.*.integer' => $l['related_products_invalid'],
+            'related_product_ids.*.distinct' => $l['related_products_distinct'],
+            'related_product_ids.*.exists' => $l['related_products_invalid'],
+            'related_product_ids.*.not_in' => $l['related_products_self'],
             'publication_year.integer' => $l['publication_year_range'],
             'publication_year.min' => $l['publication_year_range'],
             'publication_year.max' => $l['publication_year_range'],
@@ -101,7 +128,7 @@ class StoreProductRequest extends FormRequest
         $nullableFields = [
             'barcode', 'author', 'publisher', 'edition', 'cover_image',
             'pages_count', 'language', 'volumes_count', 'paper_type', 'binding_type', 'size',
-            'table_of_contents', 'description',
+            'table_of_contents', 'description', 'discount_price',
         ];
 
         foreach ($nullableFields as $field) {

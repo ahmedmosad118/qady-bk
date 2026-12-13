@@ -120,7 +120,7 @@ class ProductController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'data' => $product->load('category:id,name,parent_id'),
+            'data' => $product->load(ProductService::detailRelations()),
         ]);
     }
 

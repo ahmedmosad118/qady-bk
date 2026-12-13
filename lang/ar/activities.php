@@ -70,6 +70,7 @@ return [
         'table_of_contents' => 'الفهرس',
         'purchase_price' => 'سعر الشراء',
         'selling_price' => 'سعر البيع',
+        'discount_price' => 'السعر بعد الخصم',
         'is_active' => 'نشط',
         'show_in_shop' => 'عرض في المتجر',
         'is_default' => 'افتراضي',

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Activitylog\LogOptions;
@@ -17,7 +18,7 @@ use Spatie\Activitylog\LogOptions;
     'edition', 'publication_year', 'cover_image',
     'pages_count', 'language', 'volumes_count', 'paper_type', 'binding_type', 'size',
     'table_of_contents', 'description',
-    'purchase_price', 'selling_price', 'is_active', 'show_in_shop',
+    'purchase_price', 'selling_price', 'discount_price', 'is_active', 'show_in_shop',
 ])]
 class Product extends Model
 {
@@ -69,6 +70,28 @@ class Product extends Model
     public function scopeVisibleInShop(Builder $query): Builder
     {
         return $query->where('is_active', true)->where('show_in_shop', true);
+    }
+
+    /**
+     * Add the `available_qty` aggregate: stock summed over active warehouses (storefront availability).
+     */
+    public function scopeWithStoreAvailableQuantity(Builder $query): Builder
+    {
+        return $query->withSum(
+            ['warehouseStocks as available_qty' => fn ($q) => $q->whereHas('warehouse', fn ($wq) => $wq->active())],
+            'quantity'
+        );
+    }
+
+    /**
+     * Books manually chosen to show as "you may also like" for this book, in their chosen order.
+     */
+    public function relatedProducts(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'product_related_products', 'product_id', 'related_product_id')
+            ->withPivot('sort_order')
+            ->withTimestamps()
+            ->orderBy('product_related_products.sort_order');
     }
 
     /**

@@ -63,6 +63,7 @@ Route::prefix('store')->group(function () {
     Route::get('/governorates', [GovernorateController::class, 'storeList']);
     Route::get('/categories', [StoreCatalogController::class, 'categories']);
     Route::get('/books', [StoreCatalogController::class, 'books']);
+    Route::get('/books/{product}/related', [StoreCatalogController::class, 'relatedBooks'])->whereNumber('product');
 
     Route::middleware(['auth:sanctum', 'customer.auth'])->group(function () {
         Route::get('/auth/me', [CustomerAuthController::class, 'me']);

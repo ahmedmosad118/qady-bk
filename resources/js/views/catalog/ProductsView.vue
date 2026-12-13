@@ -242,7 +242,14 @@
               </td>
 
               <td class="hidden px-3 py-3.5 text-center md:table-cell">
-                <span class="whitespace-nowrap text-sm font-semibold tabular-nums text-[var(--text)]">{{ formatPrice(product.selling_price) }}</span>
+                <template v-if="product.discount_price !== null && product.discount_price !== undefined">
+                  <span class="block whitespace-nowrap text-sm font-semibold tabular-nums text-[var(--text)]">{{ formatPrice(product.discount_price) }}</span>
+                  <span
+                    class="block whitespace-nowrap text-xs font-medium tabular-nums text-[var(--muted)] line-through"
+                    :title="$t('products.fields.sellingPrice')"
+                  >{{ formatPrice(product.selling_price) }}</span>
+                </template>
+                <span v-else class="whitespace-nowrap text-sm font-semibold tabular-nums text-[var(--text)]">{{ formatPrice(product.selling_price) }}</span>
               </td>
 
               <td class="hidden px-3 py-3.5 text-center sm:table-cell">
@@ -379,7 +386,16 @@
         :form-data="formData"
         :errors="formErrors"
         :related-options="{ category_id: categoryOptions }"
-      />
+      >
+        <template #extra-fields>
+          <RelatedProductsPicker
+            v-model="formData.related_products"
+            :exclude-id="activeRecordId"
+            :loading="relatedLoading"
+            :error="relatedProductsError"
+          />
+        </template>
+      </CrudForm>
     </CrudModal>
 
     <!-- Excel Import / Export Modal -->
@@ -431,6 +447,7 @@ import AppCheckbox from '../../components/ui/AppCheckbox.vue';
 import CrudModal from '../../components/crud/CrudModal.vue';
 import CrudForm from '../../components/crud/CrudForm.vue';
 import ExcelImportExportModal from '../../components/common/ExcelImportExportModal.vue';
+import RelatedProductsPicker from '../../components/products/RelatedProductsPicker.vue';
 
 const { t, locale } = useI18n();
 const router = useRouter();
@@ -454,6 +471,7 @@ const schema = {
     { name: 'binding_type', label: 'products.fields.bindingType', type: 'text', col: 6 },
     { name: 'purchase_price', label: 'products.fields.purchasePrice', type: 'currency', required: true, col: 6, default: 0 },
     { name: 'selling_price', label: 'products.fields.sellingPrice', type: 'currency', required: true, col: 6, default: 0 },
+    { name: 'discount_price', label: 'products.fields.discountPrice', type: 'currency', placeholder: 'products.fields.discountPricePlaceholder', col: 6 },
     { name: 'cover_image', label: 'products.fields.coverImage', type: 'text', col: 12 },
     { name: 'description', label: 'products.fields.description', type: 'textarea', rows: 4, col: 12 },
     { name: 'table_of_contents', label: 'products.fields.tableOfContents', type: 'textarea', rows: 6, col: 12 },
@@ -487,6 +505,16 @@ const modalLoading = ref(false);
 const activeRecordId = ref(null);
 const formData = ref({});
 const formErrors = ref({});
+const relatedLoading = ref(false);
+const relatedLoaded = ref(false);
+
+/** First validation error for the related books list or any of its items. */
+const relatedProductsError = computed(() => {
+  const key = Object.keys(formErrors.value).find(
+    (k) => k === 'related_product_ids' || k.startsWith('related_product_ids.')
+  );
+  return key ? formErrors.value[key]?.[0] || '' : '';
+});
 
 const canImportProducts = computed(() => authStore.hasPermission('products.create'));
 const canExportProducts = computed(() => authStore.hasPermission('products.view'));
@@ -630,8 +658,10 @@ const createDefaults = () => ({
   cover_image: null,
   purchase_price: 0,
   selling_price: 0,
+  discount_price: null,
   is_active: true,
   show_in_shop: false,
+  related_products: [],
 });
 
 const openCreate = () => {
@@ -639,7 +669,35 @@ const openCreate = () => {
   activeRecordId.value = null;
   formErrors.value = {};
   formData.value = createDefaults();
+  relatedLoading.value = false;
+  relatedLoaded.value = true;
   showModal.value = true;
+};
+
+/**
+ * The list rows don't carry related books, so load them for the product being edited.
+ * Until they arrive, saving leaves the existing selection untouched (related_product_ids is not sent).
+ */
+const loadRelatedProducts = async (productId) => {
+  relatedLoading.value = true;
+  relatedLoaded.value = false;
+
+  try {
+    const response = await api.get(`/products/${productId}`);
+    if (activeRecordId.value !== productId) return;
+
+    formData.value.related_products = (response.data?.data?.related_products || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      barcode: p.barcode ?? null,
+      author: p.author ?? null,
+    }));
+    relatedLoaded.value = true;
+  } catch {
+    notificationStore.error(t('products.related.loadError'), t('common.errorTitle'));
+  } finally {
+    if (activeRecordId.value === productId) relatedLoading.value = false;
+  }
 };
 
 const openEdit = (product) => {
@@ -665,10 +723,24 @@ const openEdit = (product) => {
     cover_image: product.cover_image ?? null,
     purchase_price: Number(product.purchase_price ?? 0),
     selling_price: Number(product.selling_price ?? 0),
+    discount_price: product.discount_price !== null && product.discount_price !== undefined
+      ? Number(product.discount_price)
+      : null,
     is_active: !!product.is_active,
     show_in_shop: !!product.show_in_shop,
+    related_products: [],
   };
   showModal.value = true;
+  loadRelatedProducts(product.id);
+};
+
+/** Request body: the picker's objects become an ordered id list (only once they are known). */
+const buildPayload = () => {
+  const { related_products: relatedProducts, ...payload } = formData.value;
+  if (relatedLoaded.value) {
+    payload.related_product_ids = (relatedProducts || []).map((p) => p.id);
+  }
+  return payload;
 };
 
 const closeModal = () => {
@@ -702,8 +774,8 @@ const saveRecord = async () => {
   try {
     const response =
       modalMode.value === 'create'
-        ? await api.post('/products', formData.value)
-        : await api.put(`/products/${activeRecordId.value}`, formData.value);
+        ? await api.post('/products', buildPayload())
+        : await api.put(`/products/${activeRecordId.value}`, buildPayload());
 
     notificationStore.success(response.data.message || t('common.successSave'), t('common.successTitle'));
     closeModal();

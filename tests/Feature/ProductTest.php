@@ -283,6 +283,95 @@ class ProductTest extends TestCase
         $this->assertDatabaseCount('products', 0);
     }
 
+    public function test_discount_price_is_optional_and_can_be_set_and_cleared(): void
+    {
+        $this->actingUser();
+
+        $response = $this->postJson('/api/products', $this->validPayload());
+        $response->assertCreated()->assertJsonPath('data.discount_price', null);
+        $productId = $response->json('data.id');
+
+        $this->putJson("/api/products/{$productId}", $this->validPayload(['discount_price' => 60]))
+            ->assertOk();
+        $this->assertDatabaseHas('products', ['id' => $productId, 'discount_price' => 60]);
+
+        $this->putJson("/api/products/{$productId}", $this->validPayload(['discount_price' => '']))
+            ->assertOk()
+            ->assertJsonPath('data.discount_price', null);
+        $this->assertDatabaseHas('products', ['id' => $productId, 'discount_price' => null]);
+    }
+
+    public function test_discount_price_must_be_between_purchase_and_selling_price(): void
+    {
+        $this->actingUser();
+
+        // purchase 50, selling 75
+        foreach ([75, 80, 50, 40, -1, 'abc'] as $invalid) {
+            $this->postJson('/api/products', $this->validPayload(['discount_price' => $invalid]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['discount_price']);
+        }
+
+        $this->assertDatabaseCount('products', 0);
+
+        $this->postJson('/api/products', $this->validPayload(['discount_price' => 74.5]))
+            ->assertCreated();
+    }
+
+    public function test_related_books_are_saved_in_order_and_replaced_or_cleared_on_update(): void
+    {
+        $this->actingUser();
+        [$a, $b, $c] = Product::factory()->count(3)->create();
+
+        $response = $this->postJson('/api/products', $this->validPayload([
+            'related_product_ids' => [$b->id, $a->id],
+        ]));
+
+        $response->assertCreated();
+        $this->assertSame([$b->id, $a->id], array_column($response->json('data.related_products'), 'id'));
+        $productId = $response->json('data.id');
+
+        // Sending other fields without related_product_ids leaves the selection untouched.
+        $this->putJson("/api/products/{$productId}", $this->validPayload(['name' => 'اسم جديد']))->assertOk();
+        $this->assertSame([$b->id, $a->id], Product::find($productId)->relatedProducts->pluck('id')->all());
+
+        $this->putJson("/api/products/{$productId}", $this->validPayload([
+            'related_product_ids' => [$c->id, $b->id],
+        ]))->assertOk();
+        $this->assertSame([$c->id, $b->id], Product::find($productId)->relatedProducts->pluck('id')->all());
+
+        $this->getJson("/api/products/{$productId}")
+            ->assertOk()
+            ->assertJsonPath('data.related_products.0.id', $c->id)
+            ->assertJsonPath('data.related_products.0.name', $c->name);
+
+        $this->putJson("/api/products/{$productId}", $this->validPayload(['related_product_ids' => []]))->assertOk();
+        $this->assertDatabaseMissing('product_related_products', ['product_id' => $productId]);
+    }
+
+    public function test_related_books_are_validated(): void
+    {
+        $this->actingUser();
+        $product = Product::factory()->create();
+        $other = Product::factory()->create();
+        $deleted = Product::factory()->create();
+        $deleted->delete();
+
+        $this->putJson("/api/products/{$product->id}", $this->validPayload([
+            'related_product_ids' => [$product->id],
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['related_product_ids.0']);
+
+        $this->putJson("/api/products/{$product->id}", $this->validPayload([
+            'related_product_ids' => [$other->id, $other->id],
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['related_product_ids.0']);
+
+        $this->putJson("/api/products/{$product->id}", $this->validPayload([
+            'related_product_ids' => [$deleted->id, 999999],
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['related_product_ids.0', 'related_product_ids.1']);
+
+        $this->assertDatabaseCount('product_related_products', 0);
+    }
+
     public function test_soft_deleting_a_product_keeps_related_records(): void
     {
         $this->actingUser();

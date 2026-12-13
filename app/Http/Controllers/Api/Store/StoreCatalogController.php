@@ -7,11 +7,16 @@ namespace App\Http\Controllers\Api\Store;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\Store\StoreBookPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class StoreCatalogController extends Controller
 {
+    public function __construct(
+        private readonly StoreBookPresenter $bookPresenter,
+    ) {}
+
     /**
      * Public storefront parent categories with active subcategories and visible book counts.
      */
@@ -69,10 +74,7 @@ class StoreCatalogController extends Controller
         $query = Product::query()
             ->visibleInShop()
             ->with(['category.parent'])
-            ->withSum(
-                ['warehouseStocks as available_qty' => fn ($q) => $q->whereHas('warehouse', fn ($wq) => $wq->active())],
-                'quantity'
-            );
+            ->withStoreAvailableQuantity();
 
         if ($categoryId > 0) {
             $childIds = ProductCategory::query()
@@ -86,7 +88,7 @@ class StoreCatalogController extends Controller
         }
 
         if ($search !== '') {
-            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $like = '%'.addcslashes($search, '%_\\').'%';
             $query->where(function ($q) use ($like): void {
                 $q->where('name', 'like', $like)
                     ->orWhere('author', 'like', $like)
@@ -105,41 +107,37 @@ class StoreCatalogController extends Controller
 
         match ($sort) {
             'newest' => $query->orderByDesc('publication_year')->orderByDesc('id'),
-            'price-asc' => $query->orderBy('selling_price'),
-            'price-desc' => $query->orderByDesc('selling_price'),
+            'price-asc' => $query->orderByRaw('COALESCE(discount_price, selling_price) asc'),
+            'price-desc' => $query->orderByRaw('COALESCE(discount_price, selling_price) desc'),
             default => $query->orderByDesc('id'),
         };
 
-        $books = $query->limit(200)->get()->map(function (Product $product): array {
-            $qty = max(0, (int) floor((float) ($product->available_qty ?? 0)));
-            $cat = $product->category;
-            $parent = $cat?->parent;
+        $books = $query->limit(200)->get()
+            ->map(fn (Product $product): array => $this->bookPresenter->present($product))
+            ->values();
 
-            return [
-                'id' => $product->id,
-                'title' => $product->name,
-                'author' => $product->author ?: 'مكتبة دار القاضي',
-                'publisher' => $product->publisher ?: 'مكتبة دار القاضي للنشر القانوني',
-                'year' => $product->publication_year ?: (int) date('Y'),
-                'volumes' => $product->edition ?: 'طبعة أصلية',
-                'isbn' => $product->barcode ?: '',
-                'price' => (float) $product->selling_price,
-                'oldPrice' => null,
-                'cover_image' => $product->cover_image,
-                'category_id' => $product->category_id,
-                'category' => $cat?->name ?? 'إصدارات عامة',
-                'parent_category_id' => $parent?->id ?? $cat?->id,
-                'parent_category_name' => $parent?->name ?? $cat?->name ?? 'إصدارات عامة',
-                'available_qty' => $qty,
-                'in_stock' => $qty > 0,
-                'coverTheme' => 'crimson',
-                'icon' => 'book',
-                'description' => $product->edition
-                    ? "{$product->name} — {$product->edition}"
-                    : $product->name,
-                'toc' => [],
-            ];
-        })->values();
+        return response()->json([
+            'success' => true,
+            'data' => $books,
+        ]);
+    }
+
+    /**
+     * "You may also like" books manually chosen for a shop-visible book, in their chosen order.
+     */
+    public function relatedBooks(Product $product): JsonResponse
+    {
+        if (! $product->is_active || ! $product->show_in_shop) {
+            abort(404);
+        }
+
+        $books = $product->relatedProducts()
+            ->visibleInShop()
+            ->with(['category.parent'])
+            ->withStoreAvailableQuantity()
+            ->get()
+            ->map(fn (Product $related): array => $this->bookPresenter->present($related))
+            ->values();
 
         return response()->json([
             'success' => true,

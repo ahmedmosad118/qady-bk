@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Product;
 
-use Illuminate\Foundation\Http\FormRequest;
+use App\Models\Product;
 use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends StoreProductRequest
@@ -10,7 +10,7 @@ class UpdateProductRequest extends StoreProductRequest
     /**
      * The product being edited ($id bound by the route).
      */
-    public function product(): \App\Models\Product
+    public function product(): Product
     {
         return $this->route('product');
     }
@@ -25,6 +25,8 @@ class UpdateProductRequest extends StoreProductRequest
             'nullable', 'string', 'max:100',
             Rule::unique('products', 'barcode')->ignore($product->id),
         ];
+
+        $rules['related_product_ids.*'][] = Rule::notIn([$product->id]);
 
         return $rules;
     }
