@@ -37,6 +37,8 @@ return [
         'copies_range' => 'عدد النسخ يجب أن يكون بين 1 و500.',
     ],
 
+    'category_image_invalid' => 'صورة التصنيف يجب أن تكون بصيغة JPG أو PNG أو WebP أو GIF.',
+    'category_image_max' => 'حجم صورة التصنيف لا يزيد عن :max ميجابايت.',
     'parent_must_be_top_level' => 'التصنيف الأب يجب أن يكون تصنيفًا رئيسيًا فقط.',
     'parent_invalid' => 'لا يمكن أن يكون التصنيف أبًا لنفسه.',
     'delete_has_children' => 'لا يمكن حذف تصنيف لديه تصنيفات فرعية.',

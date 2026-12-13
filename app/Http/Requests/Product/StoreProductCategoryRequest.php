@@ -10,6 +10,11 @@ use Illuminate\Validation\Validator;
 
 class StoreProductCategoryRequest extends FormRequest
 {
+    /**
+     * Maximum category image size in kilobytes (5 MB).
+     */
+    public const int MAX_IMAGE_KB = 5120;
+
     public function authorize(): bool
     {
         return true;
@@ -43,6 +48,13 @@ class StoreProductCategoryRequest extends FormRequest
                 'integer',
                 Rule::exists(Account::class, 'id'),
             ],
+            'image' => [
+                'nullable',
+                'file',
+                'mimetypes:'.implode(',', ProductCategory::IMAGE_MIME_TYPES),
+                'max:'.self::MAX_IMAGE_KB,
+            ],
+            'remove_image' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -57,6 +69,9 @@ class StoreProductCategoryRequest extends FormRequest
             'parent_id.exists' => __('products.parent_must_be_top_level'),
             'stock_input_account_id.exists' => __('products.stock_input_account_not_found'),
             'income_account_id.exists' => __('products.income_account_not_found'),
+            'image.file' => __('products.category_image_invalid'),
+            'image.mimetypes' => __('products.category_image_invalid'),
+            'image.max' => __('products.category_image_max', ['max' => self::MAX_IMAGE_KB / 1024]),
         ];
     }
 

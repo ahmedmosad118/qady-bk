@@ -8,6 +8,7 @@ use App\Enums\Accounting\AccountTypeCode;
 use App\Models\Account;
 use App\Models\ProductCategory;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -18,13 +19,15 @@ class ProductCategoryService
      */
     public function getTree(): Collection
     {
-        return ProductCategory::query()
+        $tree = ProductCategory::query()
             ->whereNull('parent_id')
             ->with([
+                'media',
                 'stockInputAccount:id,code,name,is_active',
                 'incomeAccount:id,code,name,is_active',
                 'children' => fn ($q) => $q
                     ->with([
+                        'media',
                         'stockInputAccount:id,code,name,is_active',
                         'incomeAccount:id,code,name,is_active',
                     ])
@@ -34,6 +37,13 @@ class ProductCategoryService
             ->withCount(['products' => fn ($q) => $q->active()])
             ->orderBy('name')
             ->get();
+
+        $tree->each(function (ProductCategory $parent): void {
+            $parent->append('image_url');
+            $parent->children->each->append('image_url');
+        });
+
+        return $tree;
     }
 
     /**
@@ -44,6 +54,8 @@ class ProductCategoryService
     public function create(array $data): ProductCategory
     {
         return DB::transaction(function () use ($data): ProductCategory {
+            [$image, $removeImage] = $this->pullImageInput($data);
+
             $stockInputAccount = $this->resolveAccount(
                 $data['stock_input_account_id'] ?? null,
                 AccountTypeCode::CurrentAssets,
@@ -58,6 +70,7 @@ class ProductCategoryService
             );
 
             $category = ProductCategory::create($data);
+            $this->applyImage($category, $image, $removeImage);
 
             if ($stockInputAccount !== null) {
                 $category->setRelation('stockInputAccount', $stockInputAccount);
@@ -66,7 +79,7 @@ class ProductCategoryService
                 $category->setRelation('incomeAccount', $incomeAccount);
             }
 
-            return $category;
+            return $category->append('image_url');
         });
     }
 
@@ -78,6 +91,8 @@ class ProductCategoryService
     public function update(ProductCategory $category, array $data): ProductCategory
     {
         return DB::transaction(function () use ($category, $data): ProductCategory {
+            [$image, $removeImage] = $this->pullImageInput($data);
+
             $stockInputAccount = array_key_exists('stock_input_account_id', $data)
                 ? $this->resolveAccount(
                     $data['stock_input_account_id'],
@@ -97,6 +112,7 @@ class ProductCategoryService
                 : null;
 
             $category->update($data);
+            $this->applyImage($category, $image, $removeImage);
 
             $fresh = $category->fresh();
             if ($fresh) {
@@ -119,8 +135,39 @@ class ProductCategoryService
                 }
             }
 
-            return $fresh ?? $category;
+            return ($fresh ?? $category)->append('image_url');
         });
+    }
+
+    /**
+     * Take the image inputs out of the payload (they are not model attributes).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: UploadedFile|null, 1: bool}
+     */
+    private function pullImageInput(array &$data): array
+    {
+        $image = $data['image'] ?? null;
+        $removeImage = (bool) ($data['remove_image'] ?? false);
+        unset($data['image'], $data['remove_image']);
+
+        return [$image instanceof UploadedFile ? $image : null, $removeImage];
+    }
+
+    /**
+     * Store a new image (replacing the old one, the collection holds a single file) or remove the current one.
+     */
+    private function applyImage(ProductCategory $category, ?UploadedFile $image, bool $removeImage): void
+    {
+        if ($image !== null) {
+            $category->addMedia($image)->toMediaCollection(ProductCategory::IMAGE_COLLECTION);
+
+            return;
+        }
+
+        if ($removeImage) {
+            $category->clearMediaCollection(ProductCategory::IMAGE_COLLECTION);
+        }
     }
 
     /**
@@ -178,7 +225,12 @@ class ProductCategoryService
                 ]);
             }
 
-            return ProductCategory::whereIn('id', $ids)->delete();
+            // Delete model by model (not a mass delete) so media-library removes each category's
+            // image files and the activity log records every deletion.
+            $categories = ProductCategory::query()->with('media')->whereIn('id', $ids)->get();
+            $categories->each->delete();
+
+            return $categories->count();
         });
     }
 }

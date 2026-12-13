@@ -12,6 +12,7 @@
         "laravel/tinker": "^3.0",
         "maatwebsite/excel": "^4.0",
         "spatie/laravel-activitylog": "^4.12",
+        "spatie/laravel-medialibrary": "^11.23",
         "spatie/laravel-permission": "^8.5"
     },
     "require-dev": {

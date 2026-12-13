@@ -1459,7 +1459,17 @@ export default {
       stockInputAccount: 'Stock Input Account',
       incomeAccount: 'Income Account',
       isActive: 'Active category',
+      image: 'Category image',
+      imageHint: 'JPG, PNG, WebP or GIF, up to {max} MB. Converted to WebP automatically.',
     },
+  },
+  imageUpload: {
+    choose: 'Choose image',
+    change: 'Change image',
+    remove: 'Remove image',
+    empty: 'No image',
+    invalidType: 'Unsupported file type. Choose a JPG, PNG, WebP or GIF image.',
+    tooLarge: 'The image is larger than {max} MB.',
   },
   contacts: {
     title: 'Customers & Suppliers',

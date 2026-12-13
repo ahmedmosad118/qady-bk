@@ -26,8 +26,10 @@ class StoreCatalogController extends Controller
             ->active()
             ->whereNull('parent_id')
             ->with([
+                'media',
                 'children' => fn ($q) => $q
                     ->active()
+                    ->with('media')
                     ->withCount(['products as books_count' => fn ($pq) => $pq->visibleInShop()])
                     ->orderBy('name'),
             ])
@@ -40,6 +42,7 @@ class StoreCatalogController extends Controller
                 'id' => $child->id,
                 'name' => $child->name,
                 'parent_id' => $child->parent_id,
+                'image_url' => $child->image_url,
                 'books_count' => (int) $child->books_count,
             ])->values();
 
@@ -49,6 +52,7 @@ class StoreCatalogController extends Controller
                 'id' => $parent->id,
                 'name' => $parent->name,
                 'parent_id' => null,
+                'image_url' => $parent->image_url,
                 'books_count' => $totalCount,
                 'children' => $children,
             ];

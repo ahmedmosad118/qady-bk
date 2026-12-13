@@ -4,17 +4,41 @@ namespace App\Models;
 
 use App\Models\Concerns\LogsModelActivity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Image\Enums\Fit;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 #[Fillable(['name', 'parent_id', 'stock_input_account_id', 'income_account_id', 'is_active'])]
-class ProductCategory extends Model
+#[Hidden(['media'])]
+class ProductCategory extends Model implements HasMedia
 {
-    use HasFactory, LogsModelActivity;
+    use HasFactory, InteractsWithMedia, LogsModelActivity;
+
+    /**
+     * Media collection holding the category's single image.
+     */
+    public const string IMAGE_COLLECTION = 'image';
+
+    /**
+     * WebP conversion served to the admin panel and the storefront.
+     */
+    public const string WEBP_CONVERSION = 'webp';
+
+    /**
+     * Mime types accepted for the category image.
+     *
+     * @var list<string>
+     */
+    public const array IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
     /**
      * @return array<string, string>
@@ -36,6 +60,46 @@ class ProductCategory extends Model
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('product_category');
+    }
+
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection(self::IMAGE_COLLECTION)
+            ->singleFile()
+            ->acceptsMimeTypes(self::IMAGE_MIME_TYPES);
+    }
+
+    /**
+     * The WebP version is generated synchronously so its URL is valid as soon as the upload returns,
+     * without depending on a running queue worker.
+     */
+    public function registerMediaConversions(?Media $media = null): void
+    {
+        $this->addMediaConversion(self::WEBP_CONVERSION)
+            ->format('webp')
+            ->quality(80)
+            ->fit(Fit::Max, 1200, 1200)
+            ->performOnCollections(self::IMAGE_COLLECTION)
+            ->nonQueued();
+    }
+
+    /**
+     * Public URL of the category image in WebP (falls back to the original if the conversion is missing).
+     * Eager load `media` before appending this to a list to avoid N+1 queries.
+     */
+    protected function imageUrl(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $media = $this->getFirstMedia(self::IMAGE_COLLECTION);
+
+            if ($media === null) {
+                return null;
+            }
+
+            return $media->hasGeneratedConversion(self::WEBP_CONVERSION)
+                ? $media->getUrl(self::WEBP_CONVERSION)
+                : $media->getUrl();
+        });
     }
 
     /**

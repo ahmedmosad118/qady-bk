@@ -1459,7 +1459,17 @@ export default {
       stockInputAccount: 'حساب وسيط استلام المخزون',
       incomeAccount: 'حساب الدخل',
       isActive: 'قسم نشط',
+      image: 'صورة القسم',
+      imageHint: 'JPG أو PNG أو WebP أو GIF، بحد أقصى {max} ميجابايت. تُحوَّل تلقائيًا إلى WebP.',
     },
+  },
+  imageUpload: {
+    choose: 'اختيار صورة',
+    change: 'تغيير الصورة',
+    remove: 'إزالة الصورة',
+    empty: 'لا توجد صورة',
+    invalidType: 'نوع الملف غير مدعوم. اختر صورة JPG أو PNG أو WebP أو GIF.',
+    tooLarge: 'حجم الصورة أكبر من {max} ميجابايت.',
   },
   contacts: {
     title: 'العملاء والموردون',

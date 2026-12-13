@@ -177,6 +177,13 @@
                     class="h-4 w-4 shrink-0 border-b border-s border-[var(--border)]"
                     aria-hidden="true"
                   ></span>
+                  <img
+                    v-if="category.image_url"
+                    :src="category.image_url"
+                    alt=""
+                    loading="lazy"
+                    class="h-8 w-8 shrink-0 rounded-lg border border-[var(--border)] object-cover"
+                  />
                   <span class="truncate text-sm font-bold text-[var(--text)]">{{ category.name }}</span>
                 </div>
               </td>
@@ -293,6 +300,15 @@
         }"
       >
         <template #extra-fields>
+          <ImageUploadField
+            v-model="formData.image"
+            :current-url="formData.image_url"
+            :label="$t('productCategories.fields.image')"
+            :hint="$t('productCategories.fields.imageHint', { max: maxImageSizeMb })"
+            :max-size-mb="maxImageSizeMb"
+            :error="formErrors.image?.[0] || ''"
+            @remove="removeCurrentImage"
+          />
           <p v-if="parentLocked" class="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--muted)]">
             {{ $t('productCategories.parentLockedHint') }}
           </p>
@@ -360,6 +376,7 @@ import StatusBadge from '../../components/ui/StatusBadge.vue';
 import AppCheckbox from '../../components/ui/AppCheckbox.vue';
 import CrudModal from '../../components/crud/CrudModal.vue';
 import CrudForm from '../../components/crud/CrudForm.vue';
+import ImageUploadField from '../../components/common/ImageUploadField.vue';
 import ExcelImportExportModal from '../../components/common/ExcelImportExportModal.vue';
 
 const { t } = useI18n();
@@ -384,6 +401,45 @@ const modalLoading = ref(false);
 const activeRecordId = ref(null);
 const formData = ref({});
 const formErrors = ref({});
+
+/** Must match StoreProductCategoryRequest::MAX_IMAGE_KB on the backend. */
+const maxImageSizeMb = 5;
+
+const removeCurrentImage = () => {
+  formData.value.image = null;
+  formData.value.image_url = null;
+  formData.value.remove_image = true;
+};
+
+/**
+ * Multipart body for create/update (needed for the image file). Booleans become 1/0 and nulls
+ * become empty strings, which Laravel converts back to null. PHP only parses multipart bodies on
+ * POST, so updates are sent as POST with `_method=PUT`.
+ */
+const buildCategoryFormData = (payload, isUpdate) => {
+  const body = new FormData();
+
+  Object.entries(payload).forEach(([key, value]) => {
+    if (key === 'image' || key === 'image_url' || key === 'remove_image') return;
+    if (typeof value === 'boolean') {
+      body.append(key, value ? '1' : '0');
+    } else {
+      body.append(key, value ?? '');
+    }
+  });
+
+  if (payload.image instanceof File) {
+    body.append('image', payload.image);
+  } else if (payload.remove_image) {
+    body.append('remove_image', '1');
+  }
+
+  if (isUpdate) {
+    body.append('_method', 'PUT');
+  }
+
+  return body;
+};
 
 const canImportCategories = computed(() => authStore.hasPermission('product_categories.create'));
 const canExportCategories = computed(() => authStore.hasPermission('product_categories.view'));
@@ -590,6 +646,9 @@ const openCreate = () => {
     stock_input_account_id: null,
     income_account_id: null,
     is_active: true,
+    image: null,
+    image_url: null,
+    remove_image: false,
   };
   showModal.value = true;
 };
@@ -605,6 +664,9 @@ const openEdit = (category) => {
     stock_input_account_id: category.stock_input_account_id ?? null,
     income_account_id: category.income_account_id ?? null,
     is_active: !!category.is_active,
+    image: null,
+    image_url: category.image_url ?? null,
+    remove_image: false,
   };
   showModal.value = true;
 };
@@ -629,8 +691,8 @@ const saveRecord = async () => {
   try {
     const response =
       modalMode.value === 'create'
-        ? await api.post('/product-categories', payload)
-        : await api.put(`/product-categories/${activeRecordId.value}`, payload);
+        ? await api.post('/product-categories', buildCategoryFormData(payload, false))
+        : await api.post(`/product-categories/${activeRecordId.value}`, buildCategoryFormData(payload, true));
 
     notificationStore.success(response.data.message || t('common.successSave'), t('common.successTitle'));
     closeModal();

@@ -37,6 +37,8 @@ return [
         'copies_range' => 'Copies must be between 1 and 500.',
     ],
 
+    'category_image_invalid' => 'The category image must be a JPG, PNG, WebP or GIF file.',
+    'category_image_max' => 'The category image may not be larger than :max MB.',
     'parent_must_be_top_level' => 'The parent category must be a top-level category.',
     'parent_invalid' => 'A category cannot be its own parent.',
     'delete_has_children' => 'Cannot delete a category that still has subcategories.',
