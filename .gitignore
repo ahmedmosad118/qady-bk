@@ -8,8 +8,6 @@
 .env
 .env.backup
 .env.production
-!/frontend/.env
-!/frontend/.env.*
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml
@@ -34,3 +32,6 @@ skills-lock.json
 boost.json
 phpstan.neon
 
+frontend/.env
+/frontend/dist
+su

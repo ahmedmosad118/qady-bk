@@ -121,6 +121,25 @@ body {
   overflow: hidden;
 }
 
+@keyframes topbar-marquee-rtl {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(50%);
+  }
+}
+
+.topbar-marquee-track {
+  display: inline-flex;
+  width: max-content;
+  animation: topbar-marquee-rtl 24s linear infinite;
+}
+
+.topbar-marquee:hover .topbar-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -128,5 +147,8 @@ body {
   .book-card:hover .book-cover-3d,
   .btn-press:active {
     transform: none;
+  }
+  .topbar-marquee-track {
+    animation: none;
   }
 }

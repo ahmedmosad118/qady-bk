@@ -421,6 +421,9 @@
       </form>
     </div>
 
+    <!-- Tab 5: Site Sections -->
+    <StoreSectionsTab v-else-if="activeTab === 'sections'" />
+
     <!-- Governorate Modal -->
     <AppModal
       :open="govModal.open"
@@ -722,13 +725,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Eye, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2 } from 'lucide-vue-next';
+import { Eye, LayoutGrid, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2 } from 'lucide-vue-next';
 import api from '../../services/api';
 import { formatDate } from '../../utils/date';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import AppModal from '../../components/ui/AppModal.vue';
 import AppDrawer from '../../components/ui/AppDrawer.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
+import StoreSectionsTab from '../../components/store/StoreSectionsTab.vue';
 import alert from '../../services/alert';
 
 const { t } = useI18n();
@@ -739,6 +743,7 @@ const tabs = [
   { key: 'coupons', label: 'storeManagement.couponsTab', icon: TicketPercent },
   { key: 'orders', label: 'storeManagement.ordersTab', icon: Package },
   { key: 'status', label: 'storeManagement.statusTab', icon: SlidersHorizontal },
+  { key: 'sections', label: 'storeManagement.sectionsTab', icon: LayoutGrid },
 ];
 
 // Store status settings state

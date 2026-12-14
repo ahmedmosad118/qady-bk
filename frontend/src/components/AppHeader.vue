@@ -1,5 +1,6 @@
 <script setup>
 import {
+  PhBookBookmark,
   PhBookOpenText,
   PhCaretDown,
   PhHeart,
@@ -7,9 +8,13 @@ import {
   PhMagnifyingGlass,
   PhMapPin,
   PhMoon,
+  PhPackage,
   PhPhone,
+  PhScales,
+  PhSealCheck,
   PhShoppingBag,
   PhSignOut,
+  PhSparkle,
   PhSun,
   PhTicket,
   PhTruck,
@@ -22,6 +27,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useCatalogStore } from '@/stores/catalog'
+import { useSectionsStore } from '@/stores/sections'
 import { useUiStore } from '@/stores/ui'
 import { sanitizeText } from '@/utils/security'
 
@@ -30,11 +36,31 @@ const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
 const catalog = useCatalogStore()
+const sectionsStore = useSectionsStore()
 const ui = useUiStore()
+
+const TOPBAR_ICON_MAP = {
+  truck: PhTruck,
+  pin: PhMapPin,
+  sparkle: PhSparkle,
+  seal: PhSealCheck,
+  book: PhBookBookmark,
+  package: PhPackage,
+  scales: PhScales,
+}
+
+const topBar = computed(() => sectionsStore.topBarSection)
+const topBarItems = computed(() => {
+  const items = topBar.value?.data?.items
+  return Array.isArray(items) ? items.filter((i) => i && i.text) : []
+})
+const topBarPhone = computed(() => String(topBar.value?.data?.phone || '').trim())
+const topBarAnimated = computed(() => Boolean(topBar.value?.data?.is_animated))
 const logoSrc = `${import.meta.env.BASE_URL}logo.png`
 
 const mobileOpen = ref(false)
 const catsMenuOpen = ref(false)
+const catFilter = ref('')
 const userMenuOpen = ref(false)
 const searchOpen = ref(false)
 const searchInput = ref('')
@@ -46,6 +72,12 @@ const searchBoxRef = ref(null)
 const navCategories = computed(() =>
   catalog.categories.filter((c) => c !== 'الكل' && c !== 'المحفوظة'),
 )
+
+const filteredNavCategories = computed(() => {
+  const q = sanitizeText(catFilter.value, 60).trim().toLowerCase()
+  if (!q) return navCategories.value
+  return navCategories.value.filter((c) => c.toLowerCase().includes(q))
+})
 
 const searchSuggestions = computed(() => {
   const q = sanitizeText(searchInput.value, 100).toLowerCase()
@@ -101,6 +133,7 @@ function handleEscape(e) {
 }
 
 onMounted(() => {
+  sectionsStore.fetchSections()
   document.addEventListener('click', handleClickOutside)
   document.addEventListener('keydown', handleEscape)
 })
@@ -123,29 +156,60 @@ async function handleLogout() {
   <div class="sticky top-0 z-40">
     <!-- Slim Top Utility Strip -->
     <div
+      v-if="topBar && topBar.is_visible !== false && (topBarItems.length > 0 || topBarPhone)"
       class="border-b px-4 py-1 text-[11px]"
       style="background-color: #162133; border-color: rgba(201, 154, 62, 0.25); color: #FAF8F4;"
     >
-      <div class="mx-auto flex max-w-7xl items-center justify-between gap-2">
-        <div class="flex items-center gap-4">
-          <span class="inline-flex items-center gap-1.5">
-            <PhTruck weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
-            <span>توصيل سريع لجميع محافظات مصر</span>
-          </span>
-          <span class="hidden items-center gap-1.5 text-white/75 md:inline-flex">
-            <PhMapPin weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
-            <span>29 شارع عبد الخالق ثروت، وسط البلد</span>
-          </span>
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
+        <!-- Animated Marquee Mode (includes items + phone together) -->
+        <div v-if="topBarAnimated && (topBarItems.length > 0 || topBarPhone)" class="topbar-marquee min-w-0 flex-1 overflow-hidden">
+          <div class="topbar-marquee-track items-center gap-6">
+            <template v-for="copy in 2" :key="`copy_${copy}`">
+              <span
+                v-for="(item, idx) in topBarItems"
+                :key="`t_${copy}_${idx}`"
+                class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+              >
+                <component :is="TOPBAR_ICON_MAP[item.icon] || PhSparkle" weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
+                <span>{{ item.text }}</span>
+              </span>
+              <a
+                v-if="topBarPhone"
+                :href="`tel:${topBarPhone}`"
+                dir="ltr"
+                class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-white/95 transition-colors hover:text-[#C99A3E]"
+              >
+                <span>{{ topBarPhone }}</span>
+                <PhPhone weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
+              </a>
+            </template>
+          </div>
         </div>
 
-        <a
-          href="tel:01229619599"
-          dir="ltr"
-          class="inline-flex items-center gap-1.5 font-semibold text-white/90 transition-colors hover:text-[#C99A3E]"
-        >
-          <span>01229619599</span>
-          <PhPhone weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
-        </a>
+        <!-- Static Mode -->
+        <template v-else>
+          <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            <span
+              v-for="(item, idx) in topBarItems"
+              :key="`s_${idx}`"
+              class="inline-flex items-center gap-1.5"
+              :class="idx > 0 ? 'hidden text-white/80 md:inline-flex' : ''"
+            >
+              <component :is="TOPBAR_ICON_MAP[item.icon] || PhSparkle" weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
+              <span>{{ item.text }}</span>
+            </span>
+          </div>
+
+          <a
+            v-if="topBarPhone"
+            :href="`tel:${topBarPhone}`"
+            dir="ltr"
+            class="inline-flex shrink-0 items-center gap-1.5 font-semibold text-white/90 transition-colors hover:text-[#C99A3E]"
+          >
+            <span>{{ topBarPhone }}</span>
+            <PhPhone weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
+          </a>
+        </template>
       </div>
     </div>
 
@@ -178,14 +242,14 @@ async function handleLogout() {
             الرئيسية
           </RouterLink>
 
-          <!-- Categories Dropdown -->
+          <!-- Categories Mega-Menu -->
           <div ref="catsMenuRef" class="relative">
             <button
               type="button"
               :aria-expanded="catsMenuOpen"
               class="cursor-pointer inline-flex items-center gap-1 text-sm font-semibold transition-colors hover:text-[#9E1B32]"
               :class="route.name === 'category' ? 'text-[#9E1B32]' : ''"
-              @click="catsMenuOpen = !catsMenuOpen"
+              @click="catsMenuOpen = !catsMenuOpen; if (!catsMenuOpen) catFilter = ''"
             >
               <span>الأقسام القانونية</span>
               <PhCaretDown
@@ -197,27 +261,59 @@ async function handleLogout() {
 
             <div
               v-if="catsMenuOpen"
-              class="absolute start-0 top-full mt-3 w-64 overflow-hidden rounded-2xl border p-2 shadow-2xl"
+              class="absolute start-0 top-full z-50 mt-3 w-[660px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border shadow-2xl"
               style="border-color: var(--rule); background-color: var(--surface); color: var(--ink);"
             >
-              <RouterLink
-                v-for="cat in navCategories"
-                :key="cat"
-                :to="catalog.categoryRoute(cat)"
-                class="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors hover:bg-[#9E1B32]/10 hover:text-[#9E1B32]"
-                @click="catsMenuOpen = false"
-              >
-                <span>{{ cat }}</span>
-              </RouterLink>
-              <div class="my-1.5 border-t" style="border-color: var(--rule);" />
-              <RouterLink
-                :to="catalog.categoryRoute('الكل')"
-                class="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#9E1B32] hover:bg-[#9E1B32]/10"
-                @click="catsMenuOpen = false"
-              >
-                <PhBookOpenText class="text-sm" aria-hidden="true" />
-                <span>جميع الإصدارات ({{ catalog.books.length }})</span>
-              </RouterLink>
+              <!-- Mega-Menu Header -->
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style="border-color: var(--rule); background-color: color-mix(in srgb, var(--paper) 60%, var(--surface));">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold">الأقسام القانونية</span>
+                  <span class="rounded-full bg-[#9E1B32]/10 px-2 py-0.5 text-[11px] font-bold text-[#9E1B32]">
+                    {{ navCategories.length }}
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <div v-if="navCategories.length > 8" class="relative">
+                    <PhMagnifyingGlass class="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-xs" style="color: var(--muted);" aria-hidden="true" />
+                    <input
+                      v-model="catFilter"
+                      type="search"
+                      placeholder="تصفية الأقسام..."
+                      class="h-8 w-44 rounded-lg border ps-8 pe-2.5 text-xs focus:border-[#9E1B32] focus:outline-none"
+                      style="border-color: var(--rule-strong); background-color: var(--surface); color: var(--ink);"
+                    />
+                  </div>
+
+                  <RouterLink
+                    :to="catalog.categoryRoute('الكل')"
+                    class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#9E1B32] px-3 text-xs font-bold text-white transition-colors hover:bg-[#821528]"
+                    @click="catsMenuOpen = false; catFilter = ''"
+                  >
+                    <PhBookOpenText class="text-sm" aria-hidden="true" />
+                    <span>جميع الإصدارات ({{ catalog.books.length }})</span>
+                  </RouterLink>
+                </div>
+              </div>
+
+              <!-- Multi-Column Categories Grid -->
+              <div class="max-h-[min(62vh,400px)] overflow-y-auto p-3">
+                <div v-if="filteredNavCategories.length > 0" class="grid grid-cols-2 gap-1.5 md:grid-cols-3">
+                  <RouterLink
+                    v-for="cat in filteredNavCategories"
+                    :key="cat"
+                    :to="catalog.categoryRoute(cat)"
+                    class="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors hover:bg-[#9E1B32]/10 hover:text-[#9E1B32]"
+                    :class="route.query.cat === cat ? 'bg-[#9E1B32]/10 text-[#9E1B32]' : ''"
+                    @click="catsMenuOpen = false; catFilter = ''"
+                  >
+                    <span class="truncate">{{ cat }}</span>
+                  </RouterLink>
+                </div>
+                <p v-else class="py-6 text-center text-xs" style="color: var(--muted);">
+                  لا توجد أقسام مطابقة للبحث
+                </p>
+              </div>
             </div>
           </div>
 
