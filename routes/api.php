@@ -41,6 +41,7 @@ use App\Http\Controllers\Api\Store\CustomerAddressController;
 use App\Http\Controllers\Api\Store\CustomerAuthController;
 use App\Http\Controllers\Api\Store\StoreCatalogController;
 use App\Http\Controllers\Api\Store\StoreOrderController;
+use App\Http\Controllers\Api\Store\StoreStatusController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WarehouseController;
 use App\Http\Controllers\Api\WarehouseStockController;
@@ -63,6 +64,7 @@ Route::get('/orders', [StoreOrderController::class, 'myOrders'])->middleware(['a
 
 // Storefront Public & Customer Routes
 Route::prefix('store')->group(function () {
+    Route::get('/status', [StoreStatusController::class, 'publicStatus']);
     Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1');
     Route::get('/governorates', [GovernorateController::class, 'storeList']);
@@ -373,4 +375,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/store/orders', [StoreOrderController::class, 'index']);
     Route::get('/store/orders/{storeOrder}', [StoreOrderController::class, 'show'])->whereNumber('storeOrder');
     Route::patch('/store/orders/{storeOrder}/status', [StoreOrderController::class, 'updateStatus'])->whereNumber('storeOrder');
+    Route::get('/store/settings/status', [StoreStatusController::class, 'show']);
+    Route::put('/store/settings/status', [StoreStatusController::class, 'update']);
 });

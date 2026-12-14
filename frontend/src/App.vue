@@ -1,30 +1,59 @@
 <script setup>
-import { onMounted } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import BookQuickViewModal from '@/components/BookQuickViewModal.vue'
 import CartDrawer from '@/components/CartDrawer.vue'
 import CheckoutModal from '@/components/CheckoutModal.vue'
 import ToastNotification from '@/components/ToastNotification.vue'
+import { apiRequest } from '@/services/apiClient'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
 import ComingSoonView from '@/views/ComingSoonView.vue'
 
-const isProduction = String(import.meta.env.VITE_IS_PRODUCTION ?? 'true').toLowerCase() === 'true'
-
 const ui = useUiStore()
 const catalog = useCatalogStore()
 const auth = useAuthStore()
 
-onMounted(() => {
+const statusReady = ref(false)
+const storeStatus = reactive({
+  mode: 'live',
+  message: '',
+})
+
+const isBlockedMode = computed(
+  () => storeStatus.mode === 'coming_soon' || storeStatus.mode === 'maintenance'
+)
+
+onMounted(async () => {
   ui.initTheme()
-  if (!isProduction) return
-  auth.initializeSession()
-  catalog.fetchBooks()
+
+  try {
+    const res = await apiRequest('/store/status', { timeoutMs: 5000 })
+    const data = res?.data || {}
+    if (data.mode === 'coming_soon' || data.mode === 'maintenance' || data.mode === 'live') {
+      storeStatus.mode = data.mode
+      storeStatus.message = data.message || ''
+    }
+  } catch {
+    // Fallback to live mode if status endpoint is unreachable
+  } finally {
+    statusReady.value = true
+  }
+
+  if (!isBlockedMode.value) {
+    auth.initializeSession()
+    catalog.fetchBooks()
+  }
 })
 </script>
 
 <template>
-  <ComingSoonView v-if="!isProduction" />
+  <div v-if="!statusReady" class="min-h-screen bg-[var(--paper)]" aria-busy="true" />
+  <ComingSoonView
+    v-else-if="isBlockedMode"
+    :mode="storeStatus.mode"
+    :message="storeStatus.message"
+  />
   <template v-else>
     <RouterView />
     <BookQuickViewModal />

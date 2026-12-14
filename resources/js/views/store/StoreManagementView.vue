@@ -228,7 +228,7 @@
     </div>
 
     <!-- Tab 3: Orders -->
-    <div v-else class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+    <div v-else-if="activeTab === 'orders'" class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
       <FilterToolbar
         v-model:search="orderFilters.search"
         search-placeholder="بحث برقم الطلب، العميل، أو الهاتف..."
@@ -345,6 +345,80 @@
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- Tab 4: Store Status -->
+    <div v-if="activeTab === 'status'" class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6">
+      <div class="mb-5 border-b border-[var(--border)] pb-4">
+        <h2 class="text-base font-bold text-[var(--text)]">{{ $t('storeManagement.statusTitle') }}</h2>
+        <p class="mt-1 text-xs text-[var(--muted)]">{{ $t('storeManagement.statusSubtitle') }}</p>
+      </div>
+
+      <div v-if="statusLoading" class="py-10 text-center text-sm text-[var(--muted)]">
+        {{ $t('common.loading') }}
+      </div>
+
+      <form v-else class="space-y-6" @submit.prevent="saveStoreStatus">
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <label
+            v-for="option in statusModeOptions"
+            :key="option.value"
+            class="flex cursor-pointer flex-col gap-1.5 rounded-xl border p-4 transition-colors"
+            :class="statusForm.mode === option.value
+              ? 'border-[var(--crimson)] bg-[var(--crimson)]/5'
+              : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--crimson)]/50'"
+          >
+            <div class="flex items-center gap-2.5">
+              <input
+                v-model="statusForm.mode"
+                type="radio"
+                name="store_status_mode"
+                :value="option.value"
+                class="h-4 w-4 accent-[var(--crimson)]"
+              />
+              <span class="text-sm font-bold text-[var(--text)]">{{ $t(option.label) }}</span>
+            </div>
+            <p class="ps-6 text-xs leading-relaxed text-[var(--muted)]">{{ $t(option.desc) }}</p>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-[var(--text)]">
+              {{ $t('storeManagement.comingSoonMessageLabel') }}
+            </label>
+            <textarea
+              v-model="statusForm.coming_soon_message"
+              rows="4"
+              maxlength="1000"
+              class="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--crimson)] focus:outline-none"
+              :placeholder="$t('storeManagement.comingSoonMessagePlaceholder')"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-[var(--text)]">
+              {{ $t('storeManagement.maintenanceMessageLabel') }}
+            </label>
+            <textarea
+              v-model="statusForm.maintenance_message"
+              rows="4"
+              maxlength="1000"
+              class="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--crimson)] focus:outline-none"
+              :placeholder="$t('storeManagement.maintenanceMessagePlaceholder')"
+            />
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button
+            type="submit"
+            :disabled="statusSaving"
+            class="inline-flex h-10 items-center justify-center rounded-xl bg-[var(--crimson)] px-6 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] disabled:opacity-50 cursor-pointer"
+          >
+            {{ statusSaving ? $t('common.saving') : $t('common.save') }}
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Governorate Modal -->
@@ -648,7 +722,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Eye, MapPin, Package, Pencil, Plus, RefreshCw, TicketPercent, Trash2 } from 'lucide-vue-next';
+import { Eye, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2 } from 'lucide-vue-next';
 import api from '../../services/api';
 import { formatDate } from '../../utils/date';
 import PageHeader from '../../components/ui/PageHeader.vue';
@@ -664,6 +738,21 @@ const tabs = [
   { key: 'governorates', label: 'storeManagement.governoratesTab', icon: MapPin },
   { key: 'coupons', label: 'storeManagement.couponsTab', icon: TicketPercent },
   { key: 'orders', label: 'storeManagement.ordersTab', icon: Package },
+  { key: 'status', label: 'storeManagement.statusTab', icon: SlidersHorizontal },
+];
+
+// Store status settings state
+const statusLoading = ref(false);
+const statusSaving = ref(false);
+const statusForm = reactive({
+  mode: 'live',
+  coming_soon_message: '',
+  maintenance_message: '',
+});
+const statusModeOptions = [
+  { value: 'live', label: 'storeManagement.statusModeLive', desc: 'storeManagement.statusModeLiveDesc' },
+  { value: 'coming_soon', label: 'storeManagement.statusModeComingSoon', desc: 'storeManagement.statusModeComingSoonDesc' },
+  { value: 'maintenance', label: 'storeManagement.statusModeMaintenance', desc: 'storeManagement.statusModeMaintenanceDesc' },
 ];
 
 // Governorates state
@@ -911,9 +1000,45 @@ const deleteCoupon = async (coupon) => {
   }
 };
 
+const loadStoreStatus = async () => {
+  statusLoading.value = true;
+  try {
+    const res = await api.get('/store/settings/status');
+    const data = res?.data?.data || {};
+    statusForm.mode = data.mode || 'live';
+    statusForm.coming_soon_message = data.coming_soon_message || '';
+    statusForm.maintenance_message = data.maintenance_message || '';
+  } catch {
+    // Keep defaults if request fails
+  } finally {
+    statusLoading.value = false;
+  }
+};
+
+const saveStoreStatus = async () => {
+  statusSaving.value = true;
+  try {
+    const res = await api.put('/store/settings/status', {
+      mode: statusForm.mode,
+      coming_soon_message: statusForm.coming_soon_message,
+      maintenance_message: statusForm.maintenance_message,
+    });
+    const data = res?.data?.data || {};
+    statusForm.mode = data.mode || statusForm.mode;
+    statusForm.coming_soon_message = data.coming_soon_message ?? statusForm.coming_soon_message;
+    statusForm.maintenance_message = data.maintenance_message ?? statusForm.maintenance_message;
+    alert.success({ title: t('common.successSave') });
+  } catch {
+    alert.error({ title: t('common.validationError') });
+  } finally {
+    statusSaving.value = false;
+  }
+};
+
 onMounted(() => {
   loadGovernorates(1);
   loadCoupons(1);
   loadOrders(1);
+  loadStoreStatus();
 });
 </script>

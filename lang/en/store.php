@@ -8,4 +8,5 @@ return [
     'coupon_created' => 'Coupon created successfully.',
     'coupon_updated' => 'Coupon updated successfully.',
     'coupon_deleted' => 'Coupon deleted successfully.',
+    'status_updated' => 'Storefront status updated successfully.',
 ];

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import {
   PhBookOpenText,
   PhCompass,
@@ -9,10 +9,37 @@ import {
   PhSparkle,
   PhSun,
   PhTruck,
+  PhWrench,
 } from '@phosphor-icons/vue'
 import { useUiStore } from '@/stores/ui'
 
+const props = defineProps({
+  mode: {
+    type: String,
+    default: 'coming_soon',
+  },
+  message: {
+    type: String,
+    default: '',
+  },
+})
+
 const ui = useUiStore()
+const isMaintenance = computed(() => props.mode === 'maintenance')
+
+const badgeLabel = computed(() =>
+  isMaintenance.value ? 'صيانة مجدولة — نعود قريبًا' : 'قريبًا — الافتتاح الرقمي للمتجر'
+)
+
+const displayMessage = computed(() => {
+  const custom = String(props.message || '').trim()
+  if (custom) return custom
+  return isMaintenance.value
+    ? 'نُجري حاليًا أعمال صيانة وتحديث لتحسين جودة الخدمة واستقرار المتجر. شكرًا لتفهمكم، وسنعود للعمل خلال وقت قصير.'
+    : 'نضع اللمسات الأخيرة على متجرنا الإلكتروني الجديد لتوفير موسوعات الفقه والقضاء، شروح القوانين، وكتب الدفوع والمرافعات بتجربة تصفح وطلب سريعة وآمنة.'
+})
+
+const statusChipLabel = computed(() => (isMaintenance.value ? 'صيانة' : 'قريبًا'))
 
 const highlights = [
   {
@@ -33,7 +60,9 @@ const highlights = [
 ]
 
 onMounted(() => {
-  document.title = 'قريبًا | مكتبة دار القاضي للإصدارات القانونية'
+  document.title = isMaintenance.value
+    ? 'صيانة المتجر | مكتبة دار القاضي للإصدارات القانونية'
+    : 'قريبًا | مكتبة دار القاضي للإصدارات القانونية'
 })
 </script>
 
@@ -81,21 +110,21 @@ onMounted(() => {
           <div class="lg:col-span-7 space-y-7">
             <div class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-[var(--gold)]/40 bg-[var(--sheet)] text-xs sm:text-sm font-semibold text-[var(--gold-ink)]">
               <span class="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-              <PhSparkle :size="15" weight="fill" class="text-[var(--gold)]" aria-hidden="true" />
-              <span>قريبًا — الافتتاح الرقمي للمتجر</span>
+              <PhWrench v-if="isMaintenance" :size="15" weight="fill" class="text-[var(--gold)]" aria-hidden="true" />
+              <PhSparkle v-else :size="15" weight="fill" class="text-[var(--gold)]" aria-hidden="true" />
+              <span>{{ badgeLabel }}</span>
             </div>
 
             <div class="space-y-4">
               <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight text-[var(--ink)]">
                 منصة <span class="text-[var(--accent)]">دار القاضي</span> الرقمية
                 <span class="block mt-1.5 text-xl sm:text-2xl lg:text-3xl font-semibold text-[var(--muted)]">
-                  قريبًا بحلّة تليق بالباحثين والقانونيين
+                  {{ isMaintenance ? 'نعمل حاليًا على تحديث المتجر وتحسين الأداء' : 'قريبًا بحلّة تليق بالباحثين والقانونيين' }}
                 </span>
               </h1>
 
-              <p class="text-base sm:text-lg leading-relaxed text-[var(--muted)] max-w-2xl">
-                نضع اللمسات الأخيرة على متجرنا الإلكتروني الجديد لتوفير موسوعات الفقه والقضاء،
-                شروح القوانين، وكتب الدفوع والمرافعات بتجربة تصفح وطلب سريعة وآمنة.
+              <p class="text-base sm:text-lg leading-relaxed text-[var(--muted)] max-w-2xl whitespace-pre-line">
+                {{ displayMessage }}
               </p>
             </div>
 
@@ -170,7 +199,7 @@ onMounted(() => {
                     <div class="pt-4 border-t border-[#C99A3E]/30 flex items-center justify-between text-xs text-white/85">
                       <span>وسط البلد — القاهرة</span>
                       <span class="px-2.5 py-0.5 rounded-full bg-[#C99A3E]/20 border border-[#C99A3E]/50 text-[#E5BD63] font-semibold">
-                        قريبًا
+                        {{ statusChipLabel }}
                       </span>
                     </div>
                   </div>
