@@ -214,7 +214,7 @@ onMounted(() => {
     <!-- Footer -->
     <footer class="border-t border-[var(--rule)] bg-[var(--surface)]/70 py-4">
       <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[var(--muted)]">
-        <p>© 2026 مكتبة دار القاضي للإصدارات القانونية. جميع الحقوق محفوظة.</p>
+        <p>© 2026 <a href="https://wa.me/201122348365" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--ink)] underline-offset-4 transition-colors hover:text-[#9E1B32] hover:underline">DY Solutions</a>. جميع الحقوق محفوظة.</p>
         <p>وسط البلد، القاهرة</p>
       </div>
     </footer>

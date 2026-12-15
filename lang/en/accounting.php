@@ -90,6 +90,8 @@ return [
         'expense_account_invalid' => 'Selected account must be an active expense account.',
         'default_purchase_journal_invalid' => 'The default purchase journal must be an active purchase journal.',
         'pos_sales_journal_invalid' => 'The POS sales journal must be an active sales journal.',
+        'store_sales_journal_invalid' => 'The online store sales journal must be an active sales journal.',
+        'shipping_collection_journal_invalid' => 'The shipping collection journal must be an active miscellaneous journal.',
         'no_open_fiscal_year_for_date' => 'No open fiscal year covers the invoice date.',
         'no_open_period_for_date' => 'No open accounting period covers the invoice date.',
         'payment_method_account_required' => 'A compatible account is required for the payment method.',
@@ -209,6 +211,26 @@ return [
             'pos_cash_overage_account_id' => [
                 'label' => 'POS Cash Overage Account',
                 'description' => 'Other income account used to record cash drawer overages in POS shifts.',
+            ],
+            'shipping_receivables_account_id' => [
+                'label' => 'Shipping Companies Receivables Account',
+                'description' => 'Default receivable account for COD amounts owed by shipping companies.',
+            ],
+            'store_sales_revenue_account_id' => [
+                'label' => 'Online Store Sales Revenue Account',
+                'description' => 'Income account used to record online store order sales revenue.',
+            ],
+            'shipping_revenue_account_id' => [
+                'label' => 'Shipping Revenue Account',
+                'description' => 'Income account used to record shipping fees charged to online store customers.',
+            ],
+            'shipping_commission_expense_account_id' => [
+                'label' => 'Shipping Companies Commission Expense Account',
+                'description' => 'Expense account charged for approved shipping company commissions and deductions.',
+            ],
+            'store_sales_returns_account_id' => [
+                'label' => 'Online Store Sales Returns Account',
+                'description' => 'Income/contra-revenue account used to reverse returned online store orders.',
             ],
         ],
     ],

@@ -243,8 +243,32 @@
             v-model="orderFilters.status"
             class="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none transition focus:border-[var(--crimson)] focus:ring-4 focus:ring-[var(--crimson-soft)]"
           >
-            <option value="">كل الحالات</option>
+            <option value="">{{ $t('storeManagement.allStatuses') }}</option>
             <option v-for="(label, key) in orderStatusLabels" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('storeManagement.shippingCompany') }}</label>
+          <select
+            v-model="orderFilters.shipping_company_id"
+            class="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none transition focus:border-[var(--crimson)] focus:ring-4 focus:ring-[var(--crimson-soft)]"
+          >
+            <option value="">{{ $t('storeManagement.allShippingCompanies') }}</option>
+            <option v-for="c in shippingCompanies" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('storeManagement.collectionStatus') }}</label>
+          <select
+            v-model="orderFilters.collection_status"
+            class="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none transition focus:border-[var(--crimson)] focus:ring-4 focus:ring-[var(--crimson-soft)]"
+          >
+            <option value="">{{ $t('storeManagement.allCollectionStatuses') }}</option>
+            <option v-for="csKey in collectionStatusKeys" :key="csKey" :value="csKey">
+              {{ $t(`storeManagement.collectionStatuses.${csKey}`) }}
+            </option>
           </select>
         </div>
 
@@ -264,13 +288,13 @@
         <table class="w-full text-start text-sm">
           <thead class="border-b border-[var(--border)] bg-[var(--bg)] text-xs font-bold text-[var(--muted)]">
             <tr>
-              <th class="px-5 py-3.5 text-start whitespace-nowrap">رقم الطلب</th>
-              <th class="px-5 py-3.5 text-start whitespace-nowrap">العميل</th>
-              <th class="px-5 py-3.5 text-start whitespace-nowrap">المحافظة</th>
-              <th class="px-5 py-3.5 text-center whitespace-nowrap">الأصناف</th>
-              <th class="px-5 py-3.5 text-start whitespace-nowrap">الإجمالي</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">{{ $t('storeManagement.orderDetailsTitle', { number: '' }) }}</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">{{ $t('storeManagement.customerColumn') }}</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">{{ $t('storeManagement.shippingCompany') }}</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">{{ $t('storeManagement.totalColumn') }}</th>
               <th class="px-5 py-3.5 text-center whitespace-nowrap">{{ $t('common.status') }}</th>
-              <th class="px-5 py-3.5 text-start whitespace-nowrap">التاريخ</th>
+              <th class="px-5 py-3.5 text-center whitespace-nowrap">{{ $t('storeManagement.collectionStatus') }}</th>
+              <th class="px-5 py-3.5 text-start whitespace-nowrap">{{ $t('storeManagement.dateColumn') }}</th>
               <th class="px-5 py-3.5 text-end whitespace-nowrap">{{ $t('common.actions') }}</th>
             </tr>
           </thead>
@@ -297,8 +321,10 @@
                   <span dir="ltr" class="inline-block font-mono">{{ order.phone }}</span>
                 </div>
               </td>
-              <td class="px-5 py-3.5 text-[var(--text)] whitespace-nowrap">{{ order.governorate_name || '—' }}</td>
-              <td class="px-5 py-3.5 text-center font-semibold tabular-nums whitespace-nowrap">{{ order.items_count }}</td>
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <div class="font-semibold text-[var(--text)]">{{ order.shipping_company?.name || $t('storeManagement.noShippingCompany') }}</div>
+                <div v-if="order.tracking_number" class="mt-0.5 font-mono text-xs text-[var(--muted)]" dir="ltr">{{ order.tracking_number }}</div>
+              </td>
               <td class="px-5 py-3.5 font-bold text-[var(--text)] tabular-nums whitespace-nowrap">{{ order.total }} {{ $t('common.currency') }}</td>
               <td class="px-5 py-3.5 text-center whitespace-nowrap">
                 <span
@@ -306,6 +332,14 @@
                   :class="orderStatusClasses[order.status] || 'bg-slate-500/10 text-slate-600'"
                 >
                   {{ orderStatusLabels[order.status] || order.status }}
+                </span>
+              </td>
+              <td class="px-5 py-3.5 text-center whitespace-nowrap">
+                <span
+                  class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold"
+                  :class="collectionStatusClasses[order.collection_status] || 'bg-slate-500/10 text-slate-500'"
+                >
+                  {{ $t(`storeManagement.collectionStatuses.${order.collection_status || 'not_applicable'}`) }}
                 </span>
               </td>
               <td class="px-5 py-3.5 text-xs text-[var(--muted)] whitespace-nowrap">{{ formatDate(order.created_at) }}</td>
@@ -316,7 +350,7 @@
                   @click="openOrderModal(order)"
                 >
                   <Eye class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>التفاصيل</span>
+                  <span>{{ $t('storeManagement.viewDetails') }}</span>
                 </button>
               </td>
             </tr>
@@ -423,6 +457,15 @@
 
     <!-- Tab 5: Site Sections -->
     <StoreSectionsTab v-else-if="activeTab === 'sections'" />
+
+    <!-- Tab 6: Shipping Companies -->
+    <ShippingCompaniesTab v-else-if="activeTab === 'shippingCompanies'" @updated="loadShippingCompanies" />
+
+    <!-- Tab 7: Shipping Remittances -->
+    <ShippingRemittancesTab v-else-if="activeTab === 'shippingRemittances'" @updated="loadOrders(orderMeta.current_page)" />
+
+    <!-- Tab 8: Shipping Collections Reports -->
+    <ShippingCollectionsReportTab v-else-if="activeTab === 'shippingReports'" />
 
     <!-- Governorate Modal -->
     <AppModal
@@ -606,7 +649,7 @@
     <!-- Order Details & Status Drawer -->
     <AppDrawer
       :open="orderModal.open"
-      :title="orderModal.order ? `تفاصيل الطلب ${orderModal.order.order_number}` : 'تفاصيل الطلب'"
+      :title="orderModal.order ? $t('storeManagement.orderDetailsTitle', { number: orderModal.order.order_number }) : $t('storeManagement.viewDetails')"
       side="end"
       width-class="max-w-2xl"
       @close="orderModal.open = false"
@@ -614,27 +657,126 @@
       <div v-if="orderModal.order" class="space-y-5 text-sm">
         <div class="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:grid-cols-2">
           <div>
-            <span class="block text-xs text-[var(--muted)]">العميل</span>
+            <span class="block text-xs text-[var(--muted)]">{{ $t('storeManagement.recipientLabel') }}</span>
             <strong class="text-[var(--text)]">{{ orderModal.order.customer_name }}</strong>
           </div>
           <div>
-            <span class="block text-xs text-[var(--muted)]">رقم الهاتف</span>
+            <span class="block text-xs text-[var(--muted)]">{{ $t('storeManagement.phoneLabel') }}</span>
             <strong class="text-[var(--text)]" dir="ltr">{{ orderModal.order.phone }}</strong>
           </div>
           <div>
-            <span class="block text-xs text-[var(--muted)]">المحافظة والمنطقة</span>
+            <span class="block text-xs text-[var(--muted)]">{{ $t('storeManagement.governorateRegionLabel') }}</span>
             <strong class="text-[var(--text)]">
               {{ orderModal.order.governorate_name || '—' }}
               <template v-if="orderModal.order.city"> · {{ orderModal.order.city }}</template>
             </strong>
           </div>
           <div>
-            <span class="block text-xs text-[var(--muted)]">طريقة الدفع</span>
-            <strong class="text-[var(--text)]">{{ orderModal.order.payment_method === 'card' ? 'بطاقة بنكية / إنستاباي' : 'الدفع عند الاستلام' }}</strong>
+            <span class="block text-xs text-[var(--muted)]">{{ $t('storeManagement.paymentMethodLabel') }}</span>
+            <strong class="text-[var(--text)]">
+              {{ orderModal.order.payment_method === 'card' ? $t('storeManagement.paymentCardLabel') : $t('storeManagement.paymentCashLabel') }}
+            </strong>
           </div>
           <div class="sm:col-span-2">
-            <span class="block text-xs text-[var(--muted)]">العنوان بالتفصيل</span>
+            <span class="block text-xs text-[var(--muted)]">{{ $t('storeManagement.addressDetailsLabel') }}</span>
             <strong class="text-[var(--text)]">{{ orderModal.order.address }}</strong>
+          </div>
+        </div>
+
+        <!-- Shipping Assignment Form -->
+        <form class="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4" @submit.prevent="saveOrderShipping">
+          <h3 class="text-xs font-extrabold text-[var(--text)]">{{ $t('storeManagement.shippingAssignment') }}</h3>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('storeManagement.shippingCompany') }}</label>
+              <select
+                v-model="orderShippingForm.shipping_company_id"
+                class="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--text)]"
+              >
+                <option value="">{{ $t('storeManagement.noShippingCompany') }}</option>
+                <option v-for="c in shippingCompanies" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('storeManagement.trackingNumber') }}</label>
+              <input
+                v-model="orderShippingForm.tracking_number"
+                type="text"
+                dir="ltr"
+                class="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--text)]"
+              />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('storeManagement.actualShippingCost') }}</label>
+              <input
+                v-model="orderShippingForm.actual_shipping_cost"
+                type="number"
+                step="0.01"
+                min="0"
+                dir="ltr"
+                class="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--text)]"
+              />
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button
+              type="submit"
+              :disabled="shippingSaving"
+              class="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 text-xs font-bold text-[var(--text)] hover:border-[var(--crimson)] hover:text-[var(--crimson)] disabled:opacity-50 cursor-pointer"
+            >
+              {{ shippingSaving ? $t('common.saving') : $t('storeManagement.saveShippingDetails') }}
+            </button>
+          </div>
+        </form>
+
+        <!-- COD Collection Summary -->
+        <div class="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold text-[var(--text)]">{{ $t('storeManagement.collectionSummary') }}</h3>
+            <span
+              class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+              :class="collectionStatusClasses[orderModal.order.collection_status] || 'bg-slate-500/10 text-slate-500'"
+            >
+              {{ $t(`storeManagement.collectionStatuses.${orderModal.order.collection_status || 'not_applicable'}`) }}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+            <div>
+              <span class="block text-[var(--muted)]">{{ $t('storeManagement.totalCodDue') }}</span>
+              <strong class="text-[var(--text)] tabular-nums">{{ Number(orderModal.order.cod_due_amount || 0).toFixed(2) }}</strong>
+            </div>
+            <div>
+              <span class="block text-[var(--muted)]">{{ $t('storeManagement.totalRemitted') }}</span>
+              <strong class="text-emerald-600 tabular-nums">{{ Number(orderModal.order.remitted_amount || 0).toFixed(2) }}</strong>
+            </div>
+            <div>
+              <span class="block text-[var(--muted)]">{{ $t('storeManagement.totalDeducted') }}</span>
+              <strong class="text-amber-600 tabular-nums">{{ Number(orderModal.order.deducted_amount || 0).toFixed(2) }}</strong>
+            </div>
+            <div>
+              <span class="block text-[var(--muted)]">{{ $t('storeManagement.remainingBalance') }}</span>
+              <strong class="text-[var(--crimson)] tabular-nums">{{ Number(orderModal.order.remaining_balance || 0).toFixed(2) }}</strong>
+            </div>
+          </div>
+
+          <div v-if="orderModal.order.remittances?.length" class="border-t border-[var(--border)] pt-2.5">
+            <span class="mb-1.5 block text-[11px] font-bold text-[var(--muted)]">{{ $t('storeManagement.linkedRemittances') }}</span>
+            <div class="space-y-1 text-xs">
+              <div v-for="rem in orderModal.order.remittances" :key="rem.id" class="flex items-center justify-between">
+                <span class="font-mono font-bold text-[var(--text)]" dir="ltr">{{ rem.remittance_number }}</span>
+                <span class="text-[var(--muted)]">{{ rem.remittance_date }} · {{ Number(rem.settled_amount).toFixed(2) }} {{ $t('common.currency') }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="orderModal.order.journal_entries?.length" class="border-t border-[var(--border)] pt-2.5">
+            <span class="mb-1.5 block text-[11px] font-bold text-[var(--muted)]">{{ $t('storeManagement.linkedJournalEntries') }}</span>
+            <div class="space-y-1 text-xs">
+              <div v-for="je in orderModal.order.journal_entries" :key="je.id" class="flex items-center justify-between">
+                <span class="font-mono font-bold text-[var(--text)]" dir="ltr">{{ je.entry_number }}</span>
+                <span class="text-[var(--muted)]">{{ je.entry_date }} · {{ je.source_sub_type }}</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -642,10 +784,10 @@
           <table class="w-full text-start text-xs">
             <thead class="border-b border-[var(--border)] bg-[var(--bg)] font-bold text-[var(--muted)]">
               <tr>
-                <th class="px-3 py-2.5 text-start">الكتاب</th>
-                <th class="px-3 py-2.5 text-center">الكمية</th>
-                <th class="px-3 py-2.5 text-start">السعر</th>
-                <th class="px-3 py-2.5 text-end">الإجمالي</th>
+                <th class="px-3 py-2.5 text-start">{{ $t('storeManagement.bookColumn') }}</th>
+                <th class="px-3 py-2.5 text-center">{{ $t('storeManagement.qtyColumn') }}</th>
+                <th class="px-3 py-2.5 text-start">{{ $t('storeManagement.unitPriceColumn') }}</th>
+                <th class="px-3 py-2.5 text-end">{{ $t('storeManagement.lineTotalColumn') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border)]">
@@ -661,19 +803,19 @@
 
         <div class="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
           <div class="flex justify-between">
-            <span class="text-[var(--muted)]">المجموع الفرعي</span>
+            <span class="text-[var(--muted)]">{{ $t('storeManagement.subtotalLabel') }}</span>
             <span class="font-bold">{{ orderModal.order.subtotal }} {{ $t('common.currency') }}</span>
           </div>
           <div class="flex justify-between">
-            <span class="text-[var(--muted)]">الشحن</span>
+            <span class="text-[var(--muted)]">{{ $t('storeManagement.shippingLabel') }}</span>
             <span class="font-bold">{{ orderModal.order.shipping_fee }} {{ $t('common.currency') }}</span>
           </div>
           <div v-if="orderModal.order.discount_amount > 0" class="flex justify-between text-emerald-600">
-            <span>الخصم ({{ orderModal.order.coupon_code }})</span>
+            <span>{{ $t('storeManagement.discountLabel', { code: orderModal.order.coupon_code }) }}</span>
             <span class="font-bold">- {{ orderModal.order.discount_amount }} {{ $t('common.currency') }}</span>
           </div>
           <div class="flex justify-between border-t border-[var(--border)] pt-2 text-sm font-extrabold text-[var(--crimson)]">
-            <span>الإجمالي المستحق</span>
+            <span>{{ $t('storeManagement.totalDueLabel') }}</span>
             <span>{{ orderModal.order.total }} {{ $t('common.currency') }}</span>
           </div>
         </div>
@@ -681,7 +823,7 @@
         <form class="space-y-3 border-t border-[var(--border)] pt-4" @submit.prevent="saveOrderStatus">
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-xs font-bold text-[var(--text)]">تحديث حالة الطلب</label>
+              <label class="mb-1 block text-xs font-bold text-[var(--text)]">{{ $t('storeManagement.updateOrderStatusLabel') }}</label>
               <select
                 v-model="orderStatusForm.status"
                 class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
@@ -690,12 +832,12 @@
               </select>
             </div>
             <div>
-              <label class="mb-1 block text-xs font-bold text-[var(--text)]">ملاحظات (اختياري)</label>
+              <label class="mb-1 block text-xs font-bold text-[var(--text)]">{{ $t('storeManagement.notesOptionalLabel') }}</label>
               <input
                 v-model="orderStatusForm.notes"
                 type="text"
                 class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
-                placeholder="ملاحظات داخلية أو للتوصيل..."
+                :placeholder="$t('storeManagement.notesPlaceholder')"
               />
             </div>
           </div>
@@ -713,7 +855,7 @@
               :disabled="orderSaving"
               class="h-10 rounded-xl bg-[var(--crimson)] px-5 text-xs font-bold text-white hover:bg-[var(--crimson-hover)] disabled:opacity-50 cursor-pointer"
             >
-              {{ orderSaving ? $t('common.saving') : 'حفظ الحالة' }}
+              {{ orderSaving ? $t('common.saving') : $t('storeManagement.saveStatusBtn') }}
             </button>
           </div>
         </form>
@@ -726,7 +868,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Eye, LayoutGrid, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2 } from 'lucide-vue-next';
+import { BarChart3, Eye, Landmark, LayoutGrid, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2, Truck } from 'lucide-vue-next';
 import api from '../../services/api';
 import { useStoreNotificationsStore } from '../../stores/storeNotifications';
 import { formatDate } from '../../utils/date';
@@ -735,6 +877,9 @@ import AppModal from '../../components/ui/AppModal.vue';
 import AppDrawer from '../../components/ui/AppDrawer.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
 import StoreSectionsTab from '../../components/store/StoreSectionsTab.vue';
+import ShippingCompaniesTab from '../../components/store/ShippingCompaniesTab.vue';
+import ShippingRemittancesTab from '../../components/store/ShippingRemittancesTab.vue';
+import ShippingCollectionsReportTab from '../../components/store/ShippingCollectionsReportTab.vue';
 import alert from '../../services/alert';
 
 const { t } = useI18n();
@@ -742,7 +887,7 @@ const { t } = useI18n();
 const route = useRoute();
 const storeNotifications = useStoreNotificationsStore();
 
-const validTabs = ['governorates', 'coupons', 'orders', 'status', 'sections'];
+const validTabs = ['governorates', 'coupons', 'orders', 'shippingCompanies', 'shippingRemittances', 'shippingReports', 'status', 'sections'];
 const initialTab = validTabs.includes(String(route.query.tab || ''))
   ? String(route.query.tab)
   : 'governorates';
@@ -751,6 +896,9 @@ const tabs = [
   { key: 'governorates', label: 'storeManagement.governoratesTab', icon: MapPin },
   { key: 'coupons', label: 'storeManagement.couponsTab', icon: TicketPercent },
   { key: 'orders', label: 'storeManagement.ordersTab', icon: Package },
+  { key: 'shippingCompanies', label: 'storeManagement.shippingCompaniesTab', icon: Truck },
+  { key: 'shippingRemittances', label: 'storeManagement.shippingRemittancesTab', icon: Landmark },
+  { key: 'shippingReports', label: 'storeManagement.shippingReportsTab', icon: BarChart3 },
   { key: 'status', label: 'storeManagement.statusTab', icon: SlidersHorizontal },
   { key: 'sections', label: 'storeManagement.sectionsTab', icon: LayoutGrid },
 ];
@@ -802,22 +950,30 @@ let orderTimer = null;
 
 // Orders state
 const orders = ref([]);
+const shippingCompanies = ref([]);
 const orderLoading = ref(false);
 const orderSaving = ref(false);
-const orderFilters = reactive({ search: '', status: '' });
-const orderActiveFiltersCount = computed(() => (orderFilters.status ? 1 : 0));
+const shippingSaving = ref(false);
+const orderFilters = reactive({ search: '', status: '', shipping_company_id: '', collection_status: '' });
+const orderActiveFiltersCount = computed(() =>
+  (orderFilters.status ? 1 : 0) + (orderFilters.shipping_company_id ? 1 : 0) + (orderFilters.collection_status ? 1 : 0)
+);
 const orderMeta = reactive({ current_page: 1, last_page: 1, total: 0 });
 const orderModal = reactive({ open: false, order: null });
 const orderStatusForm = reactive({ status: 'pending', notes: '' });
+const orderShippingForm = reactive({ shipping_company_id: '', tracking_number: '', actual_shipping_cost: '' });
 
-const orderStatusLabels = {
-  pending: 'قيد المراجعة',
-  confirmed: 'مؤكد',
-  processing: 'قيد التجهيز',
-  shipped: 'تم الشحن',
-  delivered: 'تم التسليم',
-  cancelled: 'ملغي',
-};
+const collectionStatusKeys = ['not_applicable', 'pending_collection', 'partially_remitted', 'fully_remitted', 'reconciliation_required'];
+
+const orderStatusLabels = computed(() => ({
+  pending: t('storeManagement.orderStatuses.pending'),
+  confirmed: t('storeManagement.orderStatuses.confirmed'),
+  processing: t('storeManagement.orderStatuses.processing'),
+  shipped: t('storeManagement.orderStatuses.shipped'),
+  delivered: t('storeManagement.orderStatuses.delivered'),
+  cancelled: t('storeManagement.orderStatuses.cancelled'),
+  returned: t('storeManagement.orderStatuses.returned'),
+}));
 
 const orderStatusClasses = {
   pending: 'bg-amber-500/10 text-amber-700',
@@ -826,6 +982,15 @@ const orderStatusClasses = {
   shipped: 'bg-purple-500/10 text-purple-700',
   delivered: 'bg-emerald-500/10 text-emerald-700',
   cancelled: 'bg-red-500/10 text-red-700',
+  returned: 'bg-orange-500/10 text-orange-700',
+};
+
+const collectionStatusClasses = {
+  not_applicable: 'bg-slate-500/10 text-slate-500',
+  pending_collection: 'bg-amber-500/10 text-amber-700',
+  partially_remitted: 'bg-sky-500/10 text-sky-700',
+  fully_remitted: 'bg-emerald-500/10 text-emerald-700',
+  reconciliation_required: 'bg-red-500/10 text-red-700',
 };
 
 const debouncedLoadOrders = () => {
@@ -836,7 +1001,18 @@ const debouncedLoadOrders = () => {
 const resetOrderFilters = () => {
   orderFilters.search = '';
   orderFilters.status = '';
+  orderFilters.shipping_company_id = '';
+  orderFilters.collection_status = '';
   loadOrders(1);
+};
+
+const loadShippingCompanies = async () => {
+  try {
+    const { data } = await api.get('/shipping-companies', { params: { per_page: 100 } });
+    shippingCompanies.value = data.data || [];
+  } catch {
+    shippingCompanies.value = [];
+  }
 };
 
 const loadOrders = async (page = 1) => {
@@ -848,6 +1024,8 @@ const loadOrders = async (page = 1) => {
         per_page: 15,
         search: orderFilters.search || undefined,
         status: orderFilters.status || undefined,
+        shipping_company_id: orderFilters.shipping_company_id || undefined,
+        collection_status: orderFilters.collection_status || undefined,
       },
     });
     orders.value = data.data || [];
@@ -859,29 +1037,74 @@ const loadOrders = async (page = 1) => {
   }
 };
 
-const openOrderModal = (order) => {
+const openOrderModal = async (order) => {
   orderModal.order = order;
   orderStatusForm.status = order.status || 'pending';
   orderStatusForm.notes = order.notes || '';
+  orderShippingForm.shipping_company_id = order.shipping_company_id || '';
+  orderShippingForm.tracking_number = order.tracking_number || '';
+  orderShippingForm.actual_shipping_cost = order.actual_shipping_cost ?? '';
   orderModal.open = true;
+
+  try {
+    const { data } = await api.get(`/store/orders/${order.id}`);
+    if (data?.data) {
+      orderModal.order = data.data;
+      orderShippingForm.shipping_company_id = data.data.shipping_company_id || '';
+      orderShippingForm.tracking_number = data.data.tracking_number || '';
+      orderShippingForm.actual_shipping_cost = data.data.actual_shipping_cost ?? '';
+    }
+  } catch {
+    // Keep initial summary if detail reload fails
+  }
+};
+
+const saveOrderShipping = async () => {
+  if (!orderModal.order) return;
+  shippingSaving.value = true;
+  try {
+    const { data } = await api.patch(`/store/orders/${orderModal.order.id}/shipping`, {
+      shipping_company_id: orderShippingForm.shipping_company_id ? Number(orderShippingForm.shipping_company_id) : null,
+      tracking_number: orderShippingForm.tracking_number || null,
+      actual_shipping_cost: orderShippingForm.actual_shipping_cost !== '' ? Number(orderShippingForm.actual_shipping_cost) : null,
+    });
+    if (data?.data) {
+      orderModal.order = data.data;
+    }
+    alert.success({ title: t('common.successSave') });
+    await loadOrders(orderMeta.current_page);
+  } catch (err) {
+    const errors = err.response?.data?.errors;
+    const msg = errors ? Object.values(errors)[0]?.[0] : err.response?.data?.message;
+    alert.error({ title: t('common.errorTitle'), text: msg || '' });
+  } finally {
+    shippingSaving.value = false;
+  }
 };
 
 const saveOrderStatus = async () => {
   if (!orderModal.order) return;
   orderSaving.value = true;
   try {
-    await api.patch(`/store/orders/${orderModal.order.id}/status`, {
+    const { data } = await api.patch(`/store/orders/${orderModal.order.id}/status`, {
       status: orderStatusForm.status,
       notes: orderStatusForm.notes || null,
+      shipping_company_id: orderShippingForm.shipping_company_id ? Number(orderShippingForm.shipping_company_id) : null,
+      tracking_number: orderShippingForm.tracking_number || null,
     });
+    if (data?.data) {
+      orderModal.order = data.data;
+    }
     alert.success({ title: t('common.successSave') });
     orderModal.open = false;
     await Promise.all([
       loadOrders(orderMeta.current_page),
       storeNotifications.fetchPendingOrders(),
     ]);
-  } catch {
-    alert.error({ title: t('common.errorTitle') });
+  } catch (err) {
+    const errors = err.response?.data?.errors;
+    const msg = errors ? Object.values(errors)[0]?.[0] : err.response?.data?.message;
+    alert.error({ title: t('common.errorTitle'), text: msg || '' });
   } finally {
     orderSaving.value = false;
   }
@@ -1073,6 +1296,7 @@ onMounted(() => {
   }
   loadGovernorates(1);
   loadCoupons(1);
+  loadShippingCompanies();
   loadOrders(1);
   loadStoreStatus();
 });

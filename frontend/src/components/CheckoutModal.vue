@@ -121,9 +121,10 @@ async function submitOrder() {
               <input v-model="form.paymentMethod" type="radio" value="cash" class="accent-[#9E1B32]" />
               <span>الدفع عند الاستلام</span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-xl border p-3" style="border-color: var(--rule-strong);">
-              <input v-model="form.paymentMethod" type="radio" value="card" class="accent-[#9E1B32]" />
+            <label class="flex cursor-not-allowed items-center gap-2 rounded-xl border p-3 opacity-50" style="border-color: var(--rule-strong);" aria-disabled="true">
+              <input v-model="form.paymentMethod" type="radio" value="card" disabled class="accent-[#9E1B32]" />
               <span>بطاقة / إنستاباي</span>
+              <span class="ms-auto text-[10px] font-bold" style="color: var(--muted);">قريباً</span>
             </label>
           </div>
         </div>

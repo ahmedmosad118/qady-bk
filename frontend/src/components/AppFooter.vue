@@ -52,7 +52,7 @@ const logoSrc = `${import.meta.env.BASE_URL}logo.png`
     </div>
 
     <div class="mx-auto mt-10 flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-white/60 sm:flex-row">
-      <p>© 2026 مكتبة دار القاضي للإصدارات القانونية. جميع الحقوق محفوظة.</p>
+      <p>© 2026 <a href="https://wa.me/201122348365" target="_blank" rel="noopener noreferrer" class="font-semibold text-white/85 underline-offset-4 transition-colors hover:text-[#C99A3E] hover:underline">DY Solutions</a>. جميع الحقوق محفوظة.</p>
       <p>طبعات محققة · تجليد فاخر · شحن لجميع المحافظات</p>
     </div>
   </footer>

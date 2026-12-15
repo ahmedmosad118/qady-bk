@@ -18,7 +18,7 @@ const ui = useUiStore()
       v-if="ui.toastVisible"
       role="status"
       aria-live="polite"
-      class="fixed bottom-6 start-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl bg-[#162133] px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#C99A3E]/40"
+      class="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl bg-[#162133] px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#C99A3E]/40"
     >
       <PhCheckCircle weight="fill" class="text-lg text-[#C99A3E]" aria-hidden="true" />
       <span>{{ ui.toastMessage }}</span>

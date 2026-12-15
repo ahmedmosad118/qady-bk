@@ -16,4 +16,13 @@ return [
     'avatar_updated' => 'تم تحديث الصورة الشخصية بنجاح.',
     'avatar_upload_failed' => 'تعذر رفع الصورة الشخصية.',
     'password_changed' => 'تم تغيير كلمة المرور بنجاح.',
+    'verification_code_invalid' => 'رمز التحقق غير صحيح أو منتهي الصلاحية.',
+    'verification_code_scheduled' => 'تم جدولة إرسال رمز التحقق إلى بريدك الإلكتروني.',
+    'verification_send_deferred' => 'تم إنشاء حسابك بنجاح، وقد يحتاج إرسال رمز التحقق إلى إعادة المحاولة.',
+    'verification_resend_throttled' => 'يرجى الانتظار :seconds ثانية قبل إعادة إرسال رمز التحقق.',
+    'verification_email_missing' => 'لا يوجد بريد إلكتروني مسجل لإرسال رمز التحقق.',
+    'email_verified_success' => 'تم التحقق من بريدك الإلكتروني بنجاح.',
+    'email_already_verified' => 'تم التحقق من بريدك الإلكتروني مسبقاً.',
+    'password_reset_link_sent' => 'إذا كان البريد الإلكتروني مسجلاً لدينا، فسيتم إرسال تعليمات استعادة كلمة المرور.',
+    'password_reset_success' => 'تم إعادة تعيين كلمة المرور بنجاح.',
 ];

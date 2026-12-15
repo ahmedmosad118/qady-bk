@@ -73,8 +73,12 @@ class AccountingSettingController extends Controller implements HasMiddleware
             'purchase_journals' => $this->accountingSettingService->getPurchaseJournals(),
             'pos_sales_journal_id' => $this->accountingSettingService->resolvePosSalesJournalId(),
             'sales_journals' => $this->accountingSettingService->getSalesJournals(),
+            'store_sales_journal_id' => $this->accountingSettingService->resolveStoreSalesJournalId(),
+            'shipping_collection_journal_id' => $this->accountingSettingService->resolveShippingCollectionJournalId(),
+            'misc_journals' => $this->accountingSettingService->getMiscellaneousJournals(),
             'items' => $this->accountingSettingService->getStructuredSettings(),
             'pos_items' => $this->accountingSettingService->getPosStructuredSettings(),
+            'shipping_items' => $this->accountingSettingService->getShippingStructuredSettings(),
             'compatible_accounts' => $this->accountingSettingService->getCompatibleAccountsByKey(),
         ];
     }

@@ -59,6 +59,16 @@ class AccountingSettingService
     }
 
     /**
+     * Return structured online store & shipping accounting settings entries with hydrated account info.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getShippingStructuredSettings(): array
+    {
+        return $this->buildStructuredSettings(AccountingSettingRegistry::shippingDefinitions(), includeStockInputFallback: false);
+    }
+
+    /**
      * @param  array<string, array{key: string, account_type: AccountTypeCode, required: bool}>  $definitions
      * @return array<int, array<string, mixed>>
      */
@@ -223,6 +233,22 @@ class AccountingSettingService
         return $this->resolveJournalId('pos_sales_journal_id');
     }
 
+    /**
+     * Resolve the configured online store sales journal ID.
+     */
+    public function resolveStoreSalesJournalId(): ?int
+    {
+        return $this->resolveJournalId('store_sales_journal_id');
+    }
+
+    /**
+     * Resolve the configured shipping collection journal ID.
+     */
+    public function resolveShippingCollectionJournalId(): ?int
+    {
+        return $this->resolveJournalId('shipping_collection_journal_id');
+    }
+
     private function resolveJournalId(string $key): ?int
     {
         $setting = $this->getSettings();
@@ -249,6 +275,16 @@ class AccountingSettingService
     public function getSalesJournals(): array
     {
         return $this->getActiveJournalsByType(JournalType::Sales);
+    }
+
+    /**
+     * Return active Miscellaneous journals for Shipping Remittance Settings selection.
+     *
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    public function getMiscellaneousJournals(): array
+    {
+        return $this->getActiveJournalsByType(JournalType::Miscellaneous);
     }
 
     /**
@@ -306,11 +342,18 @@ class AccountingSettingService
                 : [];
             $generalDefinitions = AccountingSettingRegistry::definitions();
             $posDefinitions = AccountingSettingRegistry::posDefinitions();
+            $shippingDefinitions = AccountingSettingRegistry::shippingDefinitions();
             $allDefinitions = AccountingSettingRegistry::allAccountDefinitions();
             $errors = [];
 
             foreach (array_keys($input) as $key) {
-                if (! isset($allDefinitions[$key]) && ! in_array($key, ['expenses_treatment', 'default_purchase_journal_id', 'pos_sales_journal_id'], true)) {
+                if (! isset($allDefinitions[$key]) && ! in_array($key, [
+                    'expenses_treatment',
+                    'default_purchase_journal_id',
+                    'pos_sales_journal_id',
+                    'store_sales_journal_id',
+                    'shipping_collection_journal_id',
+                ], true)) {
                     $errors["settings.{$key}"] = [(string) __('accounting.errors.setting_key_invalid', ['key' => $key])];
                 }
             }
@@ -338,6 +381,8 @@ class AccountingSettingService
             $journalSpecs = [
                 'default_purchase_journal_id' => [JournalType::Purchase, 'accounting.errors.default_purchase_journal_invalid'],
                 'pos_sales_journal_id' => [JournalType::Sales, 'accounting.errors.pos_sales_journal_invalid'],
+                'store_sales_journal_id' => [JournalType::Sales, 'accounting.errors.store_sales_journal_invalid'],
+                'shipping_collection_journal_id' => [JournalType::Miscellaneous, 'accounting.errors.shipping_collection_journal_invalid'],
             ];
 
             foreach ($journalSpecs as $journalKey => [$expectedType, $errorKey]) {
@@ -386,7 +431,7 @@ class AccountingSettingService
                 throw ValidationException::withMessages($errors);
             }
 
-            $this->validateCandidateAccounts($candidateData, [$generalDefinitions, $posDefinitions]);
+            $this->validateCandidateAccounts($candidateData, [$generalDefinitions, $posDefinitions, $shippingDefinitions]);
 
             if (! $existingSetting) {
                 return Setting::query()->create([

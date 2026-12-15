@@ -5,18 +5,27 @@ declare(strict_types=1);
 namespace App\Services\Store;
 
 use App\Enums\ContactType;
+use App\Enums\Mail\EmailLogStatus;
+use App\Enums\Mail\EmailType;
 use App\Models\Contact;
+use App\Models\EmailVerificationCode;
 use App\Services\CouponService;
+use App\Services\Mail\EmailDeliveryService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class CustomerAuthService
 {
+    private const VERIFICATION_CODE_TTL_MINUTES = 30;
+
     public function __construct(
         protected CouponService $couponService,
+        protected EmailDeliveryService $emailDeliveryService,
     ) {}
 
     /**
@@ -46,12 +55,153 @@ class CustomerAuthService
         });
 
         $token = $contact->createToken('customer-web', ['customer'], now()->addDays(30))->plainTextToken;
+        $emailVerification = $this->scheduleVerificationCode($contact, isResend: false);
 
         return [
             'customer' => $contact,
             'token' => $token,
             'available_coupons' => $this->couponService->getAvailableForContact($contact->id),
+            'email_verification' => $emailVerification,
         ];
+    }
+
+    /**
+     * Verify a customer's email address using their active 6-digit verification code.
+     */
+    public function verifyEmail(Contact $contact, string $code): Contact
+    {
+        if ($contact->email_verified_at !== null) {
+            return $contact;
+        }
+
+        $trimmed = trim($code);
+        /** @var EmailVerificationCode|null $codeRecord */
+        $codeRecord = EmailVerificationCode::query()
+            ->where('contact_id', $contact->id)
+            ->whereNull('consumed_at')
+            ->where('expires_at', '>', now())
+            ->latest('id')
+            ->first();
+
+        if (! $codeRecord || ! Hash::check($trimmed, $codeRecord->code_hash)) {
+            throw ValidationException::withMessages([
+                'code' => [(string) __('auth.verification_code_invalid')],
+            ]);
+        }
+
+        return DB::transaction(function () use ($contact, $codeRecord): Contact {
+            $codeRecord->update(['consumed_at' => now()]);
+            $contact->update(['email_verified_at' => now()]);
+
+            return $contact->fresh();
+        });
+    }
+
+    /**
+     * Resend the customer's verification code safely with rate limiting, without invalidating an active valid code.
+     *
+     * @return array<string, mixed>
+     */
+    public function resendVerificationCode(Contact $contact): array
+    {
+        if ($contact->email_verified_at !== null) {
+            return [
+                'already_verified' => true,
+                'sent' => false,
+                'status' => 'already_verified',
+                'needs_resend' => false,
+                'message' => __('auth.email_already_verified'),
+            ];
+        }
+
+        $rateKey = "customer-verify-resend:{$contact->id}";
+        if (RateLimiter::tooManyAttempts($rateKey, 1)) {
+            $seconds = RateLimiter::availableIn($rateKey);
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => __('auth.verification_resend_throttled', ['seconds' => $seconds]),
+            ], 429));
+        }
+
+        RateLimiter::hit($rateKey, 60);
+
+        return $this->scheduleVerificationCode($contact, isResend: true);
+    }
+
+    /**
+     * Create or reuse an active verification code and schedule delivery non-blockingly.
+     *
+     * @return array{sent: bool, status: string, needs_resend: bool, email_log_id: ?int, message: string}
+     */
+    private function scheduleVerificationCode(Contact $contact, bool $isResend): array
+    {
+        if (empty($contact->email)) {
+            return [
+                'sent' => false,
+                'status' => 'skipped',
+                'needs_resend' => false,
+                'email_log_id' => null,
+                'message' => __('auth.verification_email_missing'),
+            ];
+        }
+
+        try {
+            /** @var EmailVerificationCode|null $activeCode */
+            $activeCode = EmailVerificationCode::query()
+                ->where('contact_id', $contact->id)
+                ->whereNull('consumed_at')
+                ->where('expires_at', '>', now())
+                ->latest('id')
+                ->first();
+
+            if (! $activeCode) {
+                $plainCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                $activeCode = EmailVerificationCode::query()->create([
+                    'contact_id' => $contact->id,
+                    'code_hash' => Hash::make($plainCode),
+                    'encrypted_code' => Crypt::encryptString($plainCode),
+                    'expires_at' => now()->addMinutes(self::VERIFICATION_CODE_TTL_MINUTES),
+                ]);
+            }
+
+            $idempotencyKey = $isResend
+                ? "verify_code:{$activeCode->id}:resend:".now()->format('YmdHis')
+                : "verify_code:{$activeCode->id}";
+
+            $emailLog = $this->emailDeliveryService->schedule(
+                type: EmailType::VerificationCode,
+                recipientEmail: $contact->email,
+                subject: 'رمز التحقق من البريد الإلكتروني - مكتبة دار القاضي',
+                payload: [
+                    'verification_code_id' => $activeCode->id,
+                    'customer_name' => $contact->name,
+                    'expires_in_minutes' => self::VERIFICATION_CODE_TTL_MINUTES,
+                ],
+                idempotencyKey: $idempotencyKey,
+                source: $contact,
+            );
+
+            $sent = $emailLog?->status === EmailLogStatus::Sent;
+            $failed = $emailLog === null || $emailLog->status === EmailLogStatus::Failed;
+
+            return [
+                'sent' => $sent,
+                'status' => $emailLog?->status?->value ?? EmailLogStatus::Failed->value,
+                'needs_resend' => $failed,
+                'email_log_id' => $emailLog?->id,
+                'message' => $failed
+                    ? __('auth.verification_send_deferred')
+                    : __('auth.verification_code_scheduled'),
+            ];
+        } catch (\Throwable) {
+            return [
+                'sent' => false,
+                'status' => EmailLogStatus::Failed->value,
+                'needs_resend' => true,
+                'email_log_id' => null,
+                'message' => __('auth.verification_send_deferred'),
+            ];
+        }
     }
 
     /**

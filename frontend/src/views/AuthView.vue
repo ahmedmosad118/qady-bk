@@ -321,7 +321,7 @@ async function handleRegister() {
     </main>
 
     <footer class="px-4 py-5 text-center text-xs" style="color: var(--muted);">
-      © 2026 مكتبة دار القاضي للإصدارات القانونية · وسط البلد، القاهرة
+      © 2026 <a href="https://wa.me/201122348365" target="_blank" rel="noopener noreferrer" class="font-semibold underline-offset-4 transition-colors hover:text-[#9E1B32] hover:underline">DY Solutions</a>. جميع الحقوق محفوظة.
     </footer>
   </div>
 </template>

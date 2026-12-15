@@ -89,7 +89,47 @@ class AccountingSettingRegistry
     }
 
     /**
-     * Return all account-based setting definitions (general + POS).
+     * Return online store & shipping accounting setting definitions keyed by setting key.
+     *
+     * @return array<string, array{
+     *     key: string,
+     *     account_type: AccountTypeCode,
+     *     required: bool
+     * }>
+     */
+    public static function shippingDefinitions(): array
+    {
+        return [
+            'shipping_receivables_account_id' => [
+                'key' => 'shipping_receivables_account_id',
+                'account_type' => AccountTypeCode::Receivable,
+                'required' => false,
+            ],
+            'store_sales_revenue_account_id' => [
+                'key' => 'store_sales_revenue_account_id',
+                'account_type' => AccountTypeCode::Income,
+                'required' => false,
+            ],
+            'shipping_revenue_account_id' => [
+                'key' => 'shipping_revenue_account_id',
+                'account_type' => AccountTypeCode::Income,
+                'required' => false,
+            ],
+            'shipping_commission_expense_account_id' => [
+                'key' => 'shipping_commission_expense_account_id',
+                'account_type' => AccountTypeCode::Expenses,
+                'required' => false,
+            ],
+            'store_sales_returns_account_id' => [
+                'key' => 'store_sales_returns_account_id',
+                'account_type' => AccountTypeCode::Income,
+                'required' => false,
+            ],
+        ];
+    }
+
+    /**
+     * Return all account-based setting definitions (general + POS + shipping).
      *
      * @return array<string, array{
      *     key: string,
@@ -99,7 +139,7 @@ class AccountingSettingRegistry
      */
     public static function allAccountDefinitions(): array
     {
-        return array_merge(self::definitions(), self::posDefinitions());
+        return array_merge(self::definitions(), self::posDefinitions(), self::shippingDefinitions());
     }
 
     /**
@@ -116,6 +156,14 @@ class AccountingSettingRegistry
     public static function posAccountKeys(): array
     {
         return array_keys(self::posDefinitions());
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function shippingAccountKeys(): array
+    {
+        return array_keys(self::shippingDefinitions());
     }
 
     /**

@@ -428,6 +428,15 @@ function documentSourceInfo(doc) {
         title: t('inventory.sources.purchaseInvoiceTitle'),
         onClick: () => router.push({ path: '/purchase-invoices', query: { open: String(refId) } }),
       };
+    case 'store_order':
+      return {
+        clickable: true,
+        icon: Receipt,
+        label: t('inventory.sources.storeOrderLabel'),
+        number: doc.referenceable?.order_number || `#${refId}`,
+        title: t('inventory.sources.storeOrderTitle'),
+        onClick: () => router.push({ path: '/store-management' }),
+      };
     default:
       return {
         clickable: false,

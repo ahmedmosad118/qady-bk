@@ -32,6 +32,7 @@ const governorates = ref([])
 const loadingGovs = ref(false)
 const submitting = ref(false)
 const errorMsg = ref('')
+const completedOrder = ref(null)
 
 // Address mode: 'saved' or 'new'
 const addressMode = ref('new')
@@ -218,12 +219,21 @@ async function handleSubmitOrder() {
       discount: discountAmount.value,
       total: finalTotal.value,
     })
+    const submittedTotal = finalTotal.value
+    const submittedMethod = form.paymentMethod
     cart.clearCart()
     if (auth.isAuthenticated) {
       await auth.refreshProfile()
     }
-    ui.showToast(`تم تأكيد طلبك رقم ${order.order_number || order.id || ''} بنجاح`)
-    router.push(auth.isAuthenticated ? '/profile' : '/')
+    completedOrder.value = {
+      order_number: order?.order_number || (order?.id ? `#${order.id}` : ''),
+      customer_name: customerName,
+      phone,
+      total: order?.total ?? submittedTotal,
+      payment_method: order?.payment_method || submittedMethod,
+    }
+    ui.showToast(`تم تأكيد طلبك رقم ${completedOrder.value.order_number} بنجاح`)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch (err) {
     errorMsg.value = err.message || 'تعذر إتمام الطلب، حاول مرة أخرى.'
   } finally {
@@ -255,9 +265,69 @@ async function handleSubmitOrder() {
           </RouterLink>
         </div>
 
+        <!-- Order Success State -->
+        <div
+          v-if="completedOrder"
+          role="status"
+          aria-live="polite"
+          class="mt-8 rounded-3xl border px-6 py-12 text-center shadow-sm"
+          style="border-color: var(--rule); background-color: var(--surface);"
+        >
+          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600">
+            <PhCheckCircle weight="fill" class="text-4xl" aria-hidden="true" />
+          </div>
+          <h2 class="mt-4 text-xl font-bold sm:text-2xl">تم تأكيد طلبك بنجاح!</h2>
+          <p class="mt-2 text-sm" style="color: var(--muted);">
+            شكراً لطلبك من مكتبة دار القاضي، سيتواصل معك فريقنا قريباً لتأكيد موعد التوصيل.
+          </p>
+
+          <div
+            class="mx-auto mt-6 max-w-md space-y-2.5 rounded-2xl border p-5 text-start text-sm"
+            style="border-color: var(--rule); background-color: var(--paper);"
+          >
+            <div v-if="completedOrder.order_number" class="flex items-center justify-between">
+              <span style="color: var(--muted);">رقم الطلب</span>
+              <span class="font-mono font-bold text-[#9E1B32]" dir="ltr">{{ completedOrder.order_number }}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span style="color: var(--muted);">المستلم</span>
+              <span class="font-semibold">{{ completedOrder.customer_name }}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span style="color: var(--muted);">رقم الهاتف</span>
+              <span class="font-mono font-semibold" dir="ltr">{{ completedOrder.phone }}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span style="color: var(--muted);">طريقة الدفع</span>
+              <span class="font-semibold">{{ completedOrder.payment_method === 'card' ? 'بطاقة بنكية' : 'الدفع عند الاستلام' }}</span>
+            </div>
+            <div class="flex items-center justify-between border-t pt-2.5 font-bold" style="border-color: var(--rule);">
+              <span>الإجمالي المستحق</span>
+              <span class="text-[#9E1B32]">{{ cart.formatPrice(completedOrder.total) }}</span>
+            </div>
+          </div>
+
+          <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <RouterLink
+              to="/"
+              class="btn-press inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-6 py-3 text-xs font-bold text-white hover:bg-[#7D1426]"
+            >
+              <span>متابعة التسوق</span>
+            </RouterLink>
+            <RouterLink
+              v-if="auth.isAuthenticated"
+              to="/profile"
+              class="btn-press inline-flex items-center gap-2 rounded-xl border px-6 py-3 text-xs font-bold hover:border-[#9E1B32] hover:text-[#9E1B32]"
+              style="border-color: var(--rule-strong); background-color: var(--paper);"
+            >
+              <span>عرض طلباتي</span>
+            </RouterLink>
+          </div>
+        </div>
+
         <!-- Empty Cart State -->
         <div
-          v-if="cart.detailedItems.length === 0"
+          v-else-if="cart.detailedItems.length === 0"
           class="mt-8 rounded-3xl border px-6 py-16 text-center"
           style="border-color: var(--rule); background-color: var(--surface);"
         >
@@ -439,13 +509,14 @@ async function handleSubmitOrder() {
                   <span>الدفع عند الاستلام</span>
                 </label>
                 <label
-                  class="flex cursor-pointer items-center gap-3 rounded-2xl border p-4 text-sm font-semibold transition-colors"
-                  :class="form.paymentMethod === 'card' ? 'border-[#9E1B32] bg-[#9E1B32]/5' : ''"
+                  class="flex cursor-not-allowed items-center gap-3 rounded-2xl border p-4 text-sm font-semibold opacity-50 transition-colors"
                   style="border-color: var(--rule-strong);"
+                  aria-disabled="true"
                 >
-                  <input v-model="form.paymentMethod" type="radio" value="card" class="accent-[#9E1B32]" />
+                  <input v-model="form.paymentMethod" type="radio" value="card" disabled class="accent-[#9E1B32]" />
                   <PhCreditCard class="text-xl text-[#C99A3E]" aria-hidden="true" />
                   <span>بطاقة بنكية / إنستاباي</span>
+                  <span class="ms-auto rounded-full px-2 py-0.5 text-[11px] font-bold" style="background-color: var(--paper); color: var(--muted);">قريباً</span>
                 </label>
               </div>
             </section>

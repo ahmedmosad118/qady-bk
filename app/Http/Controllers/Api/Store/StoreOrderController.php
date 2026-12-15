@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Store;
 
 use App\Enums\DiscountType;
+use App\Enums\Mail\EmailType;
+use App\Enums\Store\ShippingCollectionStatus;
+use App\Enums\Store\StoreOrderStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Store\UpdateStoreOrderShippingRequest;
+use App\Http\Requests\Store\UpdateStoreOrderStatusRequest;
 use App\Models\Contact;
 use App\Models\ContactAddress;
 use App\Models\Coupon;
@@ -14,6 +19,12 @@ use App\Models\Governorate;
 use App\Models\Product;
 use App\Models\StoreOrder;
 use App\Models\StoreOrderItem;
+use App\Models\User;
+use App\Services\Mail\EmailDeliveryService;
+use App\Services\Store\StoreNotificationSettingService;
+use App\Services\Store\StoreOrderInventoryService;
+use App\Services\Store\StoreOrderLifecycleService;
+use App\Support\Decimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,14 +34,12 @@ class StoreOrderController extends Controller
 {
     private const DEFAULT_SHIPPING_FEE = 65.0;
 
-    private const ALLOWED_STATUSES = [
-        'pending',
-        'confirmed',
-        'processing',
-        'shipped',
-        'delivered',
-        'cancelled',
-    ];
+    public function __construct(
+        private readonly StoreOrderInventoryService $orderInventoryService,
+        private readonly StoreOrderLifecycleService $orderLifecycleService,
+        private readonly StoreNotificationSettingService $notificationSettingService,
+        private readonly EmailDeliveryService $emailDeliveryService,
+    ) {}
 
     /**
      * Validate a storefront coupon code against an order subtotal for the authenticated customer.
@@ -187,6 +196,8 @@ class StoreOrderController extends Controller
 
             StoreOrderItem::insert($linePayloads);
 
+            $this->orderInventoryService->postDeliveryDocument($order, $linePayloads);
+
             if ($coupon && $contact) {
                 CouponUsage::create([
                     'coupon_id' => $coupon->id,
@@ -199,11 +210,41 @@ class StoreOrderController extends Controller
             return $order->load(['items', 'governorate']);
         });
 
+        $this->scheduleNewOrderNotification($order);
+
         return response()->json([
             'success' => true,
             'message' => 'تم استلام طلبك بنجاح.',
             'data' => $this->presentOrder($order),
         ], 201);
+    }
+
+    private function scheduleNewOrderNotification(StoreOrder $order): void
+    {
+        try {
+            $recipient = $this->notificationSettingService->resolveOrderNotificationEmail();
+            if ($recipient === null || $recipient === '') {
+                return;
+            }
+
+            $this->emailDeliveryService->schedule(
+                type: EmailType::NewOrderNotification,
+                recipientEmail: $recipient,
+                subject: "طلب جديد رقم {$order->order_number} - مكتبة دار القاضي",
+                payload: [
+                    'order_id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'customer_name' => $order->customer_name,
+                    'phone' => $order->phone,
+                    'total' => (float) $order->total,
+                    'payment_method' => $order->payment_method,
+                ],
+                idempotencyKey: "new_order:{$order->id}",
+                source: $order,
+            );
+        } catch (\Throwable) {
+            // Non-blocking: order creation never fails because of email delivery.
+        }
     }
 
     /**
@@ -237,12 +278,19 @@ class StoreOrderController extends Controller
         $perPage = min(max($request->integer('per_page', 15), 1), 100);
         $search = trim((string) $request->query('search', ''));
         $status = trim((string) $request->query('status', ''));
+        $shippingCompanyId = $request->integer('shipping_company_id');
+        $collectionStatus = trim((string) $request->query('collection_status', ''));
 
         $paginator = StoreOrder::query()
-            ->with(['items', 'governorate'])
+            ->with(['items', 'governorate', 'shippingCompany:id,name,code'])
             ->withCount('items')
             ->when($search !== '', fn ($q) => $q->search($search))
-            ->when($status !== '' && in_array($status, self::ALLOWED_STATUSES, true), fn ($q) => $q->where('status', $status))
+            ->when($status !== '' && in_array($status, StoreOrderStatus::values(), true), fn ($q) => $q->where('status', $status))
+            ->when($shippingCompanyId > 0, fn ($q) => $q->where('shipping_company_id', $shippingCompanyId))
+            ->when(
+                $collectionStatus !== '' && in_array($collectionStatus, ShippingCollectionStatus::values(), true),
+                fn ($q) => $q->where('collection_status', $collectionStatus)
+            )
             ->latest('id')
             ->paginate($perPage);
 
@@ -293,7 +341,14 @@ class StoreOrderController extends Controller
      */
     public function show(StoreOrder $storeOrder): JsonResponse
     {
-        $storeOrder->load(['items', 'governorate', 'customer']);
+        $storeOrder->load([
+            'items',
+            'governorate',
+            'customer',
+            'shippingCompany',
+            'remittanceItems.remittance.paymentMethod',
+            'journalEntries',
+        ]);
 
         return response()->json([
             'success' => true,
@@ -302,24 +357,35 @@ class StoreOrderController extends Controller
     }
 
     /**
-     * Admin ERP: update storefront order status and optional notes.
+     * Admin ERP: assign shipping company, tracking number, and actual shipping cost.
      */
-    public function updateStatus(Request $request, StoreOrder $storeOrder): JsonResponse
+    public function updateShipping(UpdateStoreOrderShippingRequest $request, StoreOrder $storeOrder): JsonResponse
     {
-        $validated = $request->validate([
-            'status' => ['required', 'string', 'in:'.implode(',', self::ALLOWED_STATUSES)],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
-
-        $storeOrder->update([
-            'status' => $validated['status'],
-            'notes' => array_key_exists('notes', $validated) ? $validated['notes'] : $storeOrder->notes,
-        ]);
+        $updated = $this->orderLifecycleService->updateShippingDetails($storeOrder, $request->validated());
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تحديث حالة الطلب بنجاح.',
-            'data' => $this->presentOrder($storeOrder->fresh(['items', 'governorate'])),
+            'message' => __('store.order_shipping_updated'),
+            'data' => $this->presentOrder($updated),
+        ]);
+    }
+
+    /**
+     * Admin ERP: update storefront order status and optional notes (triggers COD & inventory lifecycle).
+     */
+    public function updateStatus(UpdateStoreOrderStatusRequest $request, StoreOrder $storeOrder): JsonResponse
+    {
+        $user = $request->user();
+        $updated = $this->orderLifecycleService->transitionStatus(
+            $storeOrder,
+            $request->validated(),
+            $user instanceof User ? $user : null
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => __('store.order_status_updated'),
+            'data' => $this->presentOrder($updated),
         ]);
     }
 
@@ -441,6 +507,14 @@ class StoreOrderController extends Controller
      */
     private function presentOrder(StoreOrder $order): array
     {
+        $codDue = Decimal::fromNumeric($order->cod_due_amount ?? 0, Decimal::MONEY_SCALE);
+        $remitted = Decimal::fromNumeric($order->remitted_amount ?? 0, Decimal::MONEY_SCALE);
+        $deducted = Decimal::fromNumeric($order->deducted_amount ?? 0, Decimal::MONEY_SCALE);
+        $remaining = Decimal::sub($codDue, Decimal::add($remitted, $deducted, Decimal::MONEY_SCALE), Decimal::MONEY_SCALE);
+        if (Decimal::comp($remaining, '0.00', Decimal::MONEY_SCALE) < 0) {
+            $remaining = '0.00';
+        }
+
         return [
             'id' => $order->id,
             'order_number' => $order->order_number,
@@ -449,15 +523,32 @@ class StoreOrderController extends Controller
             'phone' => $order->phone,
             'governorate_id' => $order->governorate_id,
             'governorate_name' => $order->governorate_name ?? $order->governorate?->name,
+            'shipping_company_id' => $order->shipping_company_id,
+            'shipping_company' => $order->shippingCompany ? [
+                'id' => $order->shippingCompany->id,
+                'name' => $order->shippingCompany->name,
+                'code' => $order->shippingCompany->code,
+            ] : null,
+            'tracking_number' => $order->tracking_number,
             'city' => $order->city,
             'address' => $order->address,
             'payment_method' => $order->payment_method,
             'coupon_code' => $order->coupon_code,
             'subtotal' => (float) $order->subtotal,
             'shipping_fee' => (float) $order->shipping_fee,
+            'actual_shipping_cost' => $order->actual_shipping_cost !== null ? (float) $order->actual_shipping_cost : null,
             'discount_amount' => (float) $order->discount_amount,
             'total' => (float) $order->total,
             'status' => $order->status,
+            'collection_status' => $order->collection_status instanceof ShippingCollectionStatus
+                ? $order->collection_status->value
+                : ($order->collection_status ?? ShippingCollectionStatus::NotApplicable->value),
+            'cod_due_amount' => (float) $codDue,
+            'remitted_amount' => (float) $remitted,
+            'deducted_amount' => (float) $deducted,
+            'remaining_balance' => (float) $remaining,
+            'delivered_at' => $order->delivered_at?->toIso8601String(),
+            'returned_at' => $order->returned_at?->toIso8601String(),
             'notes' => $order->notes,
             'items_count' => $order->items_count ?? $order->items->count(),
             'created_at' => $order->created_at?->toIso8601String(),
@@ -469,6 +560,30 @@ class StoreOrderController extends Controller
                 'qty' => (int) $item->qty,
                 'line_total' => (float) $item->line_total,
             ])->values(),
+            'remittances' => $order->relationLoaded('remittanceItems')
+                ? $order->remittanceItems->map(static fn ($ri): array => [
+                    'id' => $ri->id,
+                    'shipping_remittance_id' => $ri->shipping_remittance_id,
+                    'remittance_number' => $ri->remittance?->remittance_number,
+                    'remittance_date' => $ri->remittance?->remittance_date?->toDateString(),
+                    'reference_number' => $ri->remittance?->reference_number,
+                    'payment_method_name' => $ri->remittance?->paymentMethod?->name,
+                    'remittance_status' => is_object($ri->remittance?->status) ? $ri->remittance->status->value : $ri->remittance?->status,
+                    'received_amount' => (float) $ri->received_amount,
+                    'deducted_amount' => (float) $ri->deducted_amount,
+                    'settled_amount' => (float) $ri->settled_amount,
+                    'flag_reconciliation' => (bool) $ri->flag_reconciliation,
+                ])->values()
+                : [],
+            'journal_entries' => $order->relationLoaded('journalEntries')
+                ? $order->journalEntries->map(static fn ($je): array => [
+                    'id' => $je->id,
+                    'entry_number' => $je->entry_number,
+                    'entry_date' => $je->entry_date?->toDateString(),
+                    'source_sub_type' => $je->source_sub_type,
+                    'status' => is_object($je->status) ? $je->status->value : $je->status,
+                ])->values()
+                : [],
         ];
     }
 }

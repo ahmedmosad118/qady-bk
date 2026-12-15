@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\ContactType;
 use App\Models\Concerns\LogsModelActivity;
 use Database\Factories\ContactFactory;
+use Illuminate\Auth\Passwords\CanResetPassword;
+use Illuminate\Contracts\Auth\CanResetPassword as CanResetPasswordContract;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +26,7 @@ use Spatie\Activitylog\LogOptions;
     'phone',
     'mobile',
     'email',
+    'email_verified_at',
     'password',
     'tax_number',
     'tax_registration_type',
@@ -38,10 +41,10 @@ use Spatie\Activitylog\LogOptions;
     'notes',
 ])]
 #[Hidden(['password'])]
-class Contact extends Authenticatable
+class Contact extends Authenticatable implements CanResetPasswordContract
 {
     /** @use HasFactory<ContactFactory> */
-    use HasApiTokens, HasFactory, LogsModelActivity, SoftDeletes;
+    use CanResetPassword, HasApiTokens, HasFactory, LogsModelActivity, SoftDeletes;
 
     public function getActivitylogOptions(): LogOptions
     {
@@ -68,6 +71,7 @@ class Contact extends Authenticatable
             'payable_account_id' => 'integer',
             'is_active' => 'boolean',
             'is_from_website' => 'boolean',
+            'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password' => 'hashed',
         ];
@@ -79,6 +83,14 @@ class Contact extends Authenticatable
     public function addresses(): HasMany
     {
         return $this->hasMany(ContactAddress::class);
+    }
+
+    /**
+     * Email verification codes issued for this contact.
+     */
+    public function verificationCodes(): HasMany
+    {
+        return $this->hasMany(EmailVerificationCode::class, 'contact_id');
     }
 
     /**

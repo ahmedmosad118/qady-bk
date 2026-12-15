@@ -22,6 +22,7 @@ class InventoryDocumentWorkflowService
         protected StockMovementService $stockMovementService,
         protected StocktakeWorkflowService $stocktakeWorkflowService,
     ) {}
+
     /**
      * Submit a draft or rejected document for approval.
      */
@@ -180,7 +181,7 @@ class InventoryDocumentWorkflowService
      * Generates all historical stock movements, checks stock availability,
      * updates warehouse stock balances, and marks status as POSTED.
      */
-    public function post(InventoryDocument $document, User $user, bool $loadRelations = true): InventoryDocument
+    public function post(InventoryDocument $document, ?User $user, bool $loadRelations = true): InventoryDocument
     {
         return DB::transaction(function () use ($document, $user, $loadRelations): InventoryDocument {
             // Lock order: purchase invoice first, then the document (see StockMovementService).
@@ -196,11 +197,11 @@ class InventoryDocumentWorkflowService
             }
 
             // Create stock movements, lock stocks, and enforce non-negative balances
-            $this->stockMovementService->postDocumentMovements($locked, $user->id);
+            $this->stockMovementService->postDocumentMovements($locked, $user?->id);
 
             $locked->update([
                 'status' => InventoryDocumentStatus::POSTED,
-                'posted_by' => $user->id,
+                'posted_by' => $user?->id,
                 'posted_at' => Carbon::now(),
             ]);
 

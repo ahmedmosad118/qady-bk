@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\Expense\ExpenseCategoryController;
 use App\Http\Controllers\Api\Expense\ExpenseController;
 use App\Http\Controllers\Api\GovernorateController;
 use App\Http\Controllers\Api\InventoryDocumentController;
+use App\Http\Controllers\Api\Mail\EmailLogController;
 use App\Http\Controllers\Api\Payment\PaymentController;
 use App\Http\Controllers\Api\Payment\SupplierPaymentController;
 use App\Http\Controllers\Api\PaymentMethodController;
@@ -39,7 +40,11 @@ use App\Http\Controllers\Api\StockMovementController;
 use App\Http\Controllers\Api\StocktakeController;
 use App\Http\Controllers\Api\Store\CustomerAddressController;
 use App\Http\Controllers\Api\Store\CustomerAuthController;
+use App\Http\Controllers\Api\Store\ShippingCollectionReportController;
+use App\Http\Controllers\Api\Store\ShippingCompanyController;
+use App\Http\Controllers\Api\Store\ShippingRemittanceController;
 use App\Http\Controllers\Api\Store\StoreCatalogController;
+use App\Http\Controllers\Api\Store\StoreNotificationSettingController;
 use App\Http\Controllers\Api\Store\StoreOrderController;
 use App\Http\Controllers\Api\Store\StoreSectionController;
 use App\Http\Controllers\Api\Store\StoreStatusController;
@@ -69,6 +74,8 @@ Route::prefix('store')->group(function () {
     Route::get('/sections', [StoreSectionController::class, 'publicIndex']);
     Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/auth/forgot-password', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+    Route::post('/auth/reset-password', [CustomerAuthController::class, 'resetPassword'])->middleware('throttle:10,1');
     Route::get('/governorates', [GovernorateController::class, 'storeList']);
     Route::get('/categories', [StoreCatalogController::class, 'categories']);
     Route::get('/books', [StoreCatalogController::class, 'books']);
@@ -80,6 +87,8 @@ Route::prefix('store')->group(function () {
         Route::get('/auth/me', [CustomerAuthController::class, 'me']);
         Route::put('/auth/profile', [CustomerAuthController::class, 'updateProfile']);
         Route::post('/auth/change-password', [CustomerAuthController::class, 'changePassword'])->middleware('throttle:10,1');
+        Route::post('/auth/verify-email', [CustomerAuthController::class, 'verifyEmail'])->middleware('throttle:10,1');
+        Route::post('/auth/resend-verification', [CustomerAuthController::class, 'resendVerification'])->middleware('throttle:3,1');
         Route::post('/auth/logout', [CustomerAuthController::class, 'logout']);
 
         Route::get('/addresses', [CustomerAddressController::class, 'index']);
@@ -377,9 +386,36 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/store/orders', [StoreOrderController::class, 'index']);
     Route::get('/store/orders/pending-summary', [StoreOrderController::class, 'pendingSummary']);
     Route::get('/store/orders/{storeOrder}', [StoreOrderController::class, 'show'])->whereNumber('storeOrder');
+    Route::patch('/store/orders/{storeOrder}/shipping', [StoreOrderController::class, 'updateShipping'])->whereNumber('storeOrder');
     Route::patch('/store/orders/{storeOrder}/status', [StoreOrderController::class, 'updateStatus'])->whereNumber('storeOrder');
     Route::get('/store/settings/status', [StoreStatusController::class, 'show']);
     Route::put('/store/settings/status', [StoreStatusController::class, 'update']);
     Route::get('/store/settings/sections', [StoreSectionController::class, 'index']);
     Route::put('/store/settings/sections', [StoreSectionController::class, 'update']);
+    Route::get('/store/settings/notifications', [StoreNotificationSettingController::class, 'show']);
+    Route::put('/store/settings/notifications', [StoreNotificationSettingController::class, 'update']);
+
+    // Central Email Delivery Logs & Retries
+    Route::get('/email-logs', [EmailLogController::class, 'index']);
+    Route::post('/email-logs/{emailLog}/retry', [EmailLogController::class, 'retry'])->whereNumber('emailLog');
+
+    // Shipping Companies, Remittances & Collections Reporting
+    Route::prefix('shipping-companies')->group(function () {
+        Route::get('/', [ShippingCompanyController::class, 'index']);
+        Route::post('/', [ShippingCompanyController::class, 'store']);
+        Route::get('/{shippingCompany}', [ShippingCompanyController::class, 'show'])->whereNumber('shippingCompany');
+        Route::put('/{shippingCompany}', [ShippingCompanyController::class, 'update'])->whereNumber('shippingCompany');
+        Route::patch('/{shippingCompany}/toggle-active', [ShippingCompanyController::class, 'toggleActive'])->whereNumber('shippingCompany');
+        Route::get('/{shippingCompany}/summary', [ShippingCompanyController::class, 'summary'])->whereNumber('shippingCompany');
+    });
+
+    Route::prefix('shipping-remittances')->group(function () {
+        Route::get('/', [ShippingRemittanceController::class, 'index']);
+        Route::get('/eligible-orders', [ShippingRemittanceController::class, 'eligibleOrders']);
+        Route::post('/', [ShippingRemittanceController::class, 'store']);
+        Route::get('/{shippingRemittance}', [ShippingRemittanceController::class, 'show'])->whereNumber('shippingRemittance');
+        Route::post('/{shippingRemittance}/reverse', [ShippingRemittanceController::class, 'reverse'])->whereNumber('shippingRemittance');
+    });
+
+    Route::get('/reports/shipping-collections', [ShippingCollectionReportController::class, 'index']);
 });

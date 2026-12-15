@@ -67,10 +67,18 @@
     >
       <div class="border-b border-[var(--border)] px-6 py-4">
         <h2 class="text-base font-extrabold text-[var(--text)]">
-          {{ activeTab === 'pos' ? $t('accountingSettings.posTitle') : $t('accountingSettings.mappingTitle') }}
+          {{ activeTab === 'pos'
+            ? $t('accountingSettings.posTitle')
+            : activeTab === 'shipping'
+              ? $t('accountingSettings.shippingTitle')
+              : $t('accountingSettings.mappingTitle') }}
         </h2>
         <p class="mt-1 text-xs text-[var(--muted)]">
-          {{ activeTab === 'pos' ? $t('accountingSettings.posHelp') : $t('accountingSettings.mappingHelp') }}
+          {{ activeTab === 'pos'
+            ? $t('accountingSettings.posHelp')
+            : activeTab === 'shipping'
+              ? $t('accountingSettings.shippingHelp')
+              : $t('accountingSettings.mappingHelp') }}
         </p>
       </div>
 
@@ -200,7 +208,7 @@
       </div>
 
       <!-- POS Tab -->
-      <div v-else class="divide-y divide-[var(--border)]">
+      <div v-else-if="activeTab === 'pos'" class="divide-y divide-[var(--border)]">
         <!-- POS Sales Journal -->
         <div class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center">
           <div class="space-y-1 lg:col-span-6">
@@ -283,6 +291,100 @@
         </div>
       </div>
 
+      <!-- Shipping & Online Store Tab -->
+      <div v-else-if="activeTab === 'shipping'" class="divide-y divide-[var(--border)]">
+        <div class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center">
+          <div class="space-y-1 lg:col-span-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-extrabold text-[var(--text)]">
+                {{ $t('accountingSettings.storeSalesJournalLabel') }}
+              </span>
+              <span class="inline-flex items-center rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--muted)]">
+                {{ $t('accountingSettings.optional') }}
+              </span>
+            </div>
+            <p class="text-xs leading-5 text-[var(--muted)]">
+              {{ $t('accountingSettings.storeSalesJournalDesc') }}
+            </p>
+          </div>
+          <div class="lg:col-span-6">
+            <SearchableSelect
+              v-model="storeSalesJournalId"
+              :options="salesJournalOptions"
+              :placeholder="$t('accountingSettings.selectStoreSalesJournalPlaceholder')"
+              :clearable="true"
+              :disabled="saving || !canUpdate"
+            />
+            <p v-if="fieldError('store_sales_journal_id')" class="mt-1 text-xs font-semibold text-[var(--crimson)]">
+              {{ fieldError('store_sales_journal_id') }}
+            </p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center">
+          <div class="space-y-1 lg:col-span-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-extrabold text-[var(--text)]">
+                {{ $t('accountingSettings.shippingCollectionJournalLabel') }}
+              </span>
+              <span class="inline-flex items-center rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--muted)]">
+                {{ $t('accountingSettings.optional') }}
+              </span>
+            </div>
+            <p class="text-xs leading-5 text-[var(--muted)]">
+              {{ $t('accountingSettings.shippingCollectionJournalDesc') }}
+            </p>
+          </div>
+          <div class="lg:col-span-6">
+            <SearchableSelect
+              v-model="shippingCollectionJournalId"
+              :options="miscJournalOptions"
+              :placeholder="$t('accountingSettings.selectShippingCollectionJournalPlaceholder')"
+              :clearable="true"
+              :disabled="saving || !canUpdate"
+            />
+            <p v-if="fieldError('shipping_collection_journal_id')" class="mt-1 text-xs font-semibold text-[var(--crimson)]">
+              {{ fieldError('shipping_collection_journal_id') }}
+            </p>
+          </div>
+        </div>
+
+        <div
+          v-for="item in shippingItems"
+          :key="item.key"
+          class="grid grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-12 lg:items-center"
+        >
+          <div class="space-y-1 lg:col-span-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-extrabold text-[var(--text)]">{{ item.label }}</span>
+              <span class="inline-flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                {{ item.account_type_label }}
+              </span>
+            </div>
+            <p class="text-xs leading-5 text-[var(--muted)]">
+              {{ item.description }}
+            </p>
+            <p v-if="item.account" class="text-xs text-[var(--muted)]">
+              {{ $t('accountingSettings.currentAccount') }}:
+              <span class="font-mono font-semibold text-[var(--text)]">{{ item.account.code }}</span>
+              — {{ item.account.name }}
+            </p>
+          </div>
+          <div class="lg:col-span-6">
+            <SearchableSelect
+              v-model="form[item.key]"
+              :options="optionsForKey(item.key, shippingItems)"
+              :placeholder="$t('accountingSettings.selectAccountPlaceholder')"
+              :clearable="true"
+              :disabled="saving || !canUpdate"
+            />
+            <p v-if="fieldError(item.key)" class="mt-1 text-xs font-semibold text-[var(--crimson)]">
+              {{ fieldError(item.key) }}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div v-if="canUpdate" class="flex items-center justify-end border-t border-[var(--border)] bg-[var(--bg)] px-6 py-4">
         <button
           type="submit"
@@ -301,7 +403,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { AlertCircle, ChevronLeft, Landmark, Save, Settings2, Store } from 'lucide-vue-next';
+import { AlertCircle, ChevronLeft, Landmark, Save, Settings2, Store, Truck } from 'lucide-vue-next';
 import api from '../../services/api';
 import { showError, showSuccess } from '../../services/alert';
 import { useAuthStore } from '../../stores/auth';
@@ -316,17 +418,22 @@ const canUpdate = computed(() => authStore.hasPermission('accounting.settings.up
 const tabs = [
   { key: 'general', icon: Settings2 },
   { key: 'pos', icon: Store },
+  { key: 'shipping', icon: Truck },
 ];
 const activeTab = ref('general');
 
 const items = ref([]);
 const posItems = ref([]);
+const shippingItems = ref([]);
 const compatibleAccounts = ref({});
 const expensesTreatment = ref('LANDED_COST');
 const defaultPurchaseJournalId = ref(null);
 const purchaseJournals = ref([]);
 const posSalesJournalId = ref(null);
+const storeSalesJournalId = ref(null);
+const shippingCollectionJournalId = ref(null);
 const salesJournals = ref([]);
+const miscJournals = ref([]);
 const form = reactive({});
 const errors = ref({});
 const loading = ref(false);
@@ -364,6 +471,13 @@ const salesJournalOptions = computed(() =>
   }))
 );
 
+const miscJournalOptions = computed(() =>
+  miscJournals.value.map((journal) => ({
+    value: journal.id,
+    label: `${journal.code} — ${journal.name}`,
+  }))
+);
+
 const visibleItems = computed(() =>
   items.value.filter(
     (item) => item.key !== 'additional_expenses_account_id' || expensesTreatment.value === 'SEPARATE_EXPENSE'
@@ -384,13 +498,17 @@ function fieldError(key) {
 function applyResponsePayload(data) {
   items.value = data?.items || [];
   posItems.value = data?.pos_items || [];
+  shippingItems.value = data?.shipping_items || [];
   compatibleAccounts.value = data?.compatible_accounts || {};
   expensesTreatment.value = data?.expenses_treatment || data?.data?.expenses_treatment || 'LANDED_COST';
   defaultPurchaseJournalId.value = data?.default_purchase_journal_id ?? data?.data?.default_purchase_journal_id ?? null;
   purchaseJournals.value = data?.purchase_journals || [];
   posSalesJournalId.value = data?.pos_sales_journal_id ?? data?.data?.pos_sales_journal_id ?? null;
+  storeSalesJournalId.value = data?.store_sales_journal_id ?? data?.data?.store_sales_journal_id ?? null;
+  shippingCollectionJournalId.value = data?.shipping_collection_journal_id ?? data?.data?.shipping_collection_journal_id ?? null;
   salesJournals.value = data?.sales_journals || [];
-  for (const item of [...items.value, ...posItems.value]) {
+  miscJournals.value = data?.misc_journals || [];
+  for (const item of [...items.value, ...posItems.value, ...shippingItems.value]) {
     form[item.key] = item.account_id ?? null;
   }
 }
@@ -418,8 +536,10 @@ async function saveSettings() {
     expenses_treatment: expensesTreatment.value,
     default_purchase_journal_id: defaultPurchaseJournalId.value ? Number(defaultPurchaseJournalId.value) : null,
     pos_sales_journal_id: posSalesJournalId.value ? Number(posSalesJournalId.value) : null,
+    store_sales_journal_id: storeSalesJournalId.value ? Number(storeSalesJournalId.value) : null,
+    shipping_collection_journal_id: shippingCollectionJournalId.value ? Number(shippingCollectionJournalId.value) : null,
   };
-  for (const item of [...items.value, ...posItems.value]) {
+  for (const item of [...items.value, ...posItems.value, ...shippingItems.value]) {
     payload[item.key] = form[item.key] ? Number(form[item.key]) : null;
   }
 
@@ -434,10 +554,17 @@ async function saveSettings() {
     if (err.response?.status === 422 && err.response?.data?.errors) {
       errors.value = err.response.data.errors;
       const posKeys = new Set(['settings.pos_sales_journal_id', ...posItems.value.map((item) => `settings.${item.key}`)]);
+      const shippingKeys = new Set([
+        'settings.store_sales_journal_id',
+        'settings.shipping_collection_journal_id',
+        ...shippingItems.value.map((item) => `settings.${item.key}`),
+      ]);
       const errorKeys = Object.keys(errors.value);
-      if (errorKeys.some((k) => posKeys.has(k)) && !errorKeys.some((k) => !posKeys.has(k))) {
+      if (errorKeys.some((k) => shippingKeys.has(k)) && !errorKeys.some((k) => !shippingKeys.has(k))) {
+        activeTab.value = 'shipping';
+      } else if (errorKeys.some((k) => posKeys.has(k)) && !errorKeys.some((k) => !posKeys.has(k))) {
         activeTab.value = 'pos';
-      } else if (errorKeys.some((k) => !posKeys.has(k)) && !errorKeys.some((k) => posKeys.has(k))) {
+      } else if (errorKeys.some((k) => !posKeys.has(k) && !shippingKeys.has(k))) {
         activeTab.value = 'general';
       }
     }

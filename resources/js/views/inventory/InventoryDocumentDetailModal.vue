@@ -714,6 +714,7 @@ const normalizedReferenceType = computed(() => {
   if (raw === 'pos_sale' || raw === 'App\\Models\\PosSale') return 'pos_sale';
   if (raw === 'pos_return' || raw === 'App\\Models\\PosReturn') return 'pos_return';
   if (raw === 'stocktake' || raw === 'App\\Models\\Stocktake') return 'stocktake';
+  if (raw === 'store_order' || raw === 'App\\Models\\StoreOrder') return 'store_order';
   return raw;
 });
 
@@ -757,6 +758,17 @@ const linkedReference = computed(() => {
       hint: t('inventory.sources.stocktakeDetailHint'),
       actionLabel: t('inventory.sources.stocktakeDetailAction'),
       action: () => goToStocktake(refId),
+    },
+    store_order: {
+      type: 'store_order',
+      label: t('inventory.fields.linkedStoreOrder'),
+      number: doc.referenceable?.order_number || `#${refId}`,
+      hint: t('inventory.fields.linkedStoreOrderHint'),
+      actionLabel: t('inventory.fields.openStoreManagement'),
+      action: () => {
+        emit('close');
+        router.push({ path: '/store-management' });
+      },
     },
   };
 

@@ -48,7 +48,7 @@ class StockMovementService
      *
      * @return array<StockMovement>
      */
-    public function postDocumentMovements(InventoryDocument $document, int $userId): array
+    public function postDocumentMovements(InventoryDocument $document, ?int $userId): array
     {
         return DB::transaction(function () use ($document, $userId): array {
             // Lock order: purchase invoice FIRST, then the inventory document (same order as
@@ -302,7 +302,7 @@ class StockMovementService
      * @param  Collection<int, InventoryDocumentItem>  $items
      * @return array<array<string, mixed>>
      */
-    protected function buildPlannedMovementsForDocument(InventoryDocument $document, Collection $items, int $userId): array
+    protected function buildPlannedMovementsForDocument(InventoryDocument $document, Collection $items, ?int $userId): array
     {
         $planned = [];
         $type = $document->document_type;
@@ -397,7 +397,7 @@ class StockMovementService
         StockMovementDirection $direction,
         string $quantity,
         string $date,
-        int $userId
+        ?int $userId
     ): array {
         if ($warehouseId <= 0) {
             throw ValidationException::withMessages([

@@ -16,4 +16,13 @@ return [
     'avatar_updated' => 'Profile photo updated successfully.',
     'avatar_upload_failed' => 'Failed to upload profile photo.',
     'password_changed' => 'Password changed successfully.',
+    'verification_code_invalid' => 'The verification code is invalid or expired.',
+    'verification_code_scheduled' => 'Verification code email has been scheduled.',
+    'verification_send_deferred' => 'Your account was created successfully, though the verification email may need to be resent.',
+    'verification_resend_throttled' => 'Please wait :seconds seconds before requesting another verification code.',
+    'verification_email_missing' => 'No email address is registered to receive a verification code.',
+    'email_verified_success' => 'Your email address has been verified.',
+    'email_already_verified' => 'Your email address is already verified.',
+    'password_reset_link_sent' => 'If an account matches this email, password reset instructions will be sent.',
+    'password_reset_success' => 'Password has been reset successfully.',
 ];
