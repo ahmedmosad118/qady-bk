@@ -220,11 +220,20 @@
               </td>
 
               <td class="w-1/4 px-3 py-3.5">
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-bold text-[var(--text)]" :title="product.name">{{ product.name }}</p>
-                  <p class="mt-0.5 truncate text-sm text-[var(--muted)]">
-                    {{ product.author || product.publisher || '—' }}
-                  </p>
+                <div class="flex items-center gap-2.5">
+                  <img
+                    v-if="product.cover_image_url"
+                    :src="product.cover_image_url"
+                    alt=""
+                    loading="lazy"
+                    class="h-8 w-8 shrink-0 rounded-lg border border-[var(--border)] object-cover"
+                  />
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-bold text-[var(--text)]" :title="product.name">{{ product.name }}</p>
+                    <p class="mt-0.5 truncate text-sm text-[var(--muted)]">
+                      {{ product.author || product.publisher || '—' }}
+                    </p>
+                  </div>
                 </div>
               </td>
 
@@ -381,21 +390,103 @@
       @close="closeModal"
       @save="saveRecord"
     >
-      <CrudForm
-        :schema="schema"
-        :form-data="formData"
-        :errors="formErrors"
-        :related-options="{ category_id: categoryOptions }"
+      <!-- Modal Tabs -->
+      <div
+        class="mb-5 flex flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-1.5"
+        role="tablist"
       >
-        <template #extra-fields>
-          <RelatedProductsPicker
-            v-model="formData.related_products"
-            :exclude-id="activeRecordId"
-            :loading="relatedLoading"
-            :error="relatedProductsError"
+        <button
+          v-for="tab in modalTabs"
+          :key="tab.key"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.key"
+          class="relative inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors sm:text-sm"
+          :class="
+            activeTab === tab.key
+              ? 'bg-[var(--crimson)] text-white shadow-sm'
+              : 'text-[var(--muted)] hover:bg-[var(--card)] hover:text-[var(--text)]'
+          "
+          @click="activeTab = tab.key"
+        >
+          <component :is="tab.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{{ $t(tab.label) }}</span>
+          <span
+            v-if="tabHasError(tab.key)"
+            class="h-2 w-2 rounded-full"
+            :class="activeTab === tab.key ? 'bg-white' : 'bg-rose-500'"
+            aria-hidden="true"
+          ></span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Basic Info -->
+      <div v-show="activeTab === 'basic'">
+        <CrudForm
+          :schema="basicSchema"
+          :form-data="formData"
+          :errors="formErrors"
+          :related-options="{ category_id: categoryOptions }"
+          @submit="saveRecord"
+        />
+      </div>
+
+      <!-- Tab 2: Book Details -->
+      <div v-show="activeTab === 'details'">
+        <CrudForm
+          :schema="detailsSchema"
+          :form-data="formData"
+          :errors="formErrors"
+          @submit="saveRecord"
+        />
+      </div>
+
+      <!-- Tab 3: Pricing -->
+      <div v-show="activeTab === 'pricing'">
+        <CrudForm
+          :schema="pricingSchema"
+          :form-data="formData"
+          :errors="formErrors"
+          @submit="saveRecord"
+        />
+      </div>
+
+      <!-- Tab 4: Cover & Table of Contents -->
+      <div v-show="activeTab === 'media'" class="space-y-4">
+        <ImageUploadField
+          v-model="formData.cover_image_file"
+          :current-url="formData.cover_image_url"
+          :label="$t('products.fields.coverImage')"
+          :hint="$t('products.fields.coverImageHint', { max: maxCoverImageSizeMb })"
+          :max-size-mb="maxCoverImageSizeMb"
+          :error="formErrors.cover_image_file?.[0] || ''"
+          @remove="removeCurrentCoverImage"
+        />
+
+        <div class="border-t border-[var(--border)] pt-4">
+          <FileUploadField
+            v-model="formData.table_of_contents_file"
+            :current-url="formData.table_of_contents_url"
+            :current-mime="formData.table_of_contents_mime"
+            :current-name="formData.table_of_contents_name"
+            :label="$t('products.fields.tableOfContents')"
+            :hint="$t('products.fields.tableOfContentsHint', { max: maxTocSizeMb })"
+            :max-size-mb="maxTocSizeMb"
+            :error="formErrors.table_of_contents_file?.[0] || ''"
+            @remove="removeCurrentTableOfContents"
           />
-        </template>
-      </CrudForm>
+        </div>
+      </div>
+
+      <!-- Tab 5: Related Books -->
+      <div v-show="activeTab === 'related'">
+        <RelatedProductsPicker
+          v-model="formData.related_products"
+          :exclude-id="activeRecordId"
+          :loading="relatedLoading"
+          :error="relatedProductsError"
+        />
+      </div>
     </CrudModal>
 
     <!-- Excel Import / Export Modal -->
@@ -426,11 +517,15 @@ import {
   Check,
   ChevronDown,
   FileSpreadsheet,
+  Image as ImageIcon,
+  Link2,
   Pencil,
   Plus,
   Printer,
   RotateCw,
   SearchX,
+  SlidersHorizontal,
+  Tag,
   Trash2,
   X,
 } from 'lucide-vue-next';
@@ -446,6 +541,8 @@ import StatusBadge from '../../components/ui/StatusBadge.vue';
 import AppCheckbox from '../../components/ui/AppCheckbox.vue';
 import CrudModal from '../../components/crud/CrudModal.vue';
 import CrudForm from '../../components/crud/CrudForm.vue';
+import ImageUploadField from '../../components/common/ImageUploadField.vue';
+import FileUploadField from '../../components/common/FileUploadField.vue';
 import ExcelImportExportModal from '../../components/common/ExcelImportExportModal.vue';
 import RelatedProductsPicker from '../../components/products/RelatedProductsPicker.vue';
 
@@ -454,13 +551,35 @@ const router = useRouter();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 
-const schema = {
+/** Must match StoreProductRequest::MAX_COVER_IMAGE_KB / MAX_TABLE_OF_CONTENTS_KB on the backend. */
+const maxCoverImageSizeMb = 5;
+const maxTocSizeMb = 10;
+
+const modalTabs = [
+  { key: 'basic', label: 'products.tabs.basic', icon: BookOpen },
+  { key: 'details', label: 'products.tabs.details', icon: SlidersHorizontal },
+  { key: 'pricing', label: 'products.tabs.pricing', icon: Tag },
+  { key: 'media', label: 'products.tabs.media', icon: ImageIcon },
+  { key: 'related', label: 'products.tabs.related', icon: Link2 },
+];
+
+const activeTab = ref('basic');
+
+const basicSchema = {
   fields: [
     { name: 'name', label: 'products.fields.name', type: 'text', required: true, col: 12 },
     { name: 'barcode', label: 'products.fields.barcode', type: 'text', col: 6 },
     { name: 'category_id', label: 'products.fields.category', type: 'select', col: 6 },
     { name: 'author', label: 'products.fields.author', type: 'text', col: 6 },
     { name: 'publisher', label: 'products.fields.publisher', type: 'text', col: 6 },
+    { name: 'description', label: 'products.fields.description', type: 'textarea', rows: 4, col: 12 },
+    { name: 'is_active', label: 'products.fields.isActive', type: 'boolean', col: 6, default: true },
+    { name: 'show_in_shop', label: 'products.fields.showInShop', type: 'boolean', col: 6, default: false },
+  ],
+};
+
+const detailsSchema = {
+  fields: [
     { name: 'edition', label: 'products.fields.edition', type: 'text', col: 6 },
     { name: 'publication_year', label: 'products.fields.publicationYear', type: 'number', col: 6 },
     { name: 'pages_count', label: 'products.fields.pagesCount', type: 'number', step: '1', placeholder: '0', col: 6 },
@@ -469,15 +588,39 @@ const schema = {
     { name: 'size', label: 'products.fields.size', type: 'text', placeholder: 'products.fields.sizePlaceholder', col: 6 },
     { name: 'paper_type', label: 'products.fields.paperType', type: 'text', col: 6 },
     { name: 'binding_type', label: 'products.fields.bindingType', type: 'text', col: 6 },
+  ],
+};
+
+const pricingSchema = {
+  fields: [
     { name: 'purchase_price', label: 'products.fields.purchasePrice', type: 'currency', required: true, col: 6, default: 0 },
     { name: 'selling_price', label: 'products.fields.sellingPrice', type: 'currency', required: true, col: 6, default: 0 },
     { name: 'discount_price', label: 'products.fields.discountPrice', type: 'currency', placeholder: 'products.fields.discountPricePlaceholder', col: 6 },
-    { name: 'cover_image', label: 'products.fields.coverImage', type: 'text', col: 12 },
-    { name: 'description', label: 'products.fields.description', type: 'textarea', rows: 4, col: 12 },
-    { name: 'table_of_contents', label: 'products.fields.tableOfContents', type: 'textarea', rows: 6, col: 12 },
-    { name: 'is_active', label: 'products.fields.isActive', type: 'boolean', col: 6, default: true },
-    { name: 'show_in_shop', label: 'products.fields.showInShop', type: 'boolean', col: 6, default: false },
   ],
+};
+
+const tabErrorFields = {
+  basic: basicSchema.fields.map((f) => f.name),
+  details: detailsSchema.fields.map((f) => f.name),
+  pricing: pricingSchema.fields.map((f) => f.name),
+  media: ['cover_image_file', 'table_of_contents_file'],
+  related: ['related_product_ids'],
+};
+
+const tabHasError = (tabKey) => {
+  const errorKeys = Object.keys(formErrors.value);
+  if (!errorKeys.length) return false;
+
+  if (tabKey === 'related') {
+    return errorKeys.some((k) => k === 'related_product_ids' || k.startsWith('related_product_ids.'));
+  }
+
+  return (tabErrorFields[tabKey] || []).some((field) => errorKeys.includes(field));
+};
+
+const focusFirstErrorTab = () => {
+  const firstBadTab = modalTabs.find((tab) => tabHasError(tab.key));
+  if (firstBadTab) activeTab.value = firstBadTab.key;
 };
 
 const products = ref([]);
@@ -653,9 +796,15 @@ const createDefaults = () => ({
   paper_type: null,
   binding_type: null,
   size: null,
-  table_of_contents: null,
   description: null,
-  cover_image: null,
+  cover_image_file: null,
+  cover_image_url: null,
+  remove_cover_image: false,
+  table_of_contents_file: null,
+  table_of_contents_url: null,
+  table_of_contents_mime: null,
+  table_of_contents_name: null,
+  remove_table_of_contents_file: false,
   purchase_price: 0,
   selling_price: 0,
   discount_price: null,
@@ -664,9 +813,24 @@ const createDefaults = () => ({
   related_products: [],
 });
 
+const removeCurrentCoverImage = () => {
+  formData.value.cover_image_file = null;
+  formData.value.cover_image_url = null;
+  formData.value.remove_cover_image = true;
+};
+
+const removeCurrentTableOfContents = () => {
+  formData.value.table_of_contents_file = null;
+  formData.value.table_of_contents_url = null;
+  formData.value.table_of_contents_mime = null;
+  formData.value.table_of_contents_name = null;
+  formData.value.remove_table_of_contents_file = true;
+};
+
 const openCreate = () => {
   modalMode.value = 'create';
   activeRecordId.value = null;
+  activeTab.value = 'basic';
   formErrors.value = {};
   formData.value = createDefaults();
   relatedLoading.value = false;
@@ -703,6 +867,7 @@ const loadRelatedProducts = async (productId) => {
 const openEdit = (product) => {
   modalMode.value = 'edit';
   activeRecordId.value = product.id;
+  activeTab.value = 'basic';
   formErrors.value = {};
   formData.value = {
     name: product.name ?? '',
@@ -718,9 +883,15 @@ const openEdit = (product) => {
     paper_type: product.paper_type ?? null,
     binding_type: product.binding_type ?? null,
     size: product.size ?? null,
-    table_of_contents: product.table_of_contents ?? null,
     description: product.description ?? null,
-    cover_image: product.cover_image ?? null,
+    cover_image_file: null,
+    cover_image_url: product.cover_image_url ?? null,
+    remove_cover_image: false,
+    table_of_contents_file: null,
+    table_of_contents_url: product.table_of_contents_url ?? null,
+    table_of_contents_mime: product.table_of_contents_mime ?? null,
+    table_of_contents_name: product.table_of_contents_name ?? null,
+    remove_table_of_contents_file: false,
     purchase_price: Number(product.purchase_price ?? 0),
     selling_price: Number(product.selling_price ?? 0),
     discount_price: product.discount_price !== null && product.discount_price !== undefined
@@ -734,13 +905,61 @@ const openEdit = (product) => {
   loadRelatedProducts(product.id);
 };
 
-/** Request body: the picker's objects become an ordered id list (only once they are known). */
-const buildPayload = () => {
-  const { related_products: relatedProducts, ...payload } = formData.value;
-  if (relatedLoaded.value) {
-    payload.related_product_ids = (relatedProducts || []).map((p) => p.id);
+const mediaPayloadKeys = new Set([
+  'related_products',
+  'cover_image_file',
+  'cover_image_url',
+  'remove_cover_image',
+  'table_of_contents_file',
+  'table_of_contents_url',
+  'table_of_contents_mime',
+  'table_of_contents_name',
+  'remove_table_of_contents_file',
+]);
+
+/**
+ * Multipart body for create/update (needed for cover image & table of contents files).
+ * PHP only parses multipart bodies on POST, so updates are sent as POST with `_method=PUT`.
+ */
+const buildProductFormData = (isUpdate) => {
+  const body = new FormData();
+  const payload = formData.value;
+
+  Object.entries(payload).forEach(([key, value]) => {
+    if (mediaPayloadKeys.has(key)) return;
+    if (typeof value === 'boolean') {
+      body.append(key, value ? '1' : '0');
+    } else {
+      body.append(key, value ?? '');
+    }
+  });
+
+  if (payload.cover_image_file instanceof File) {
+    body.append('cover_image_file', payload.cover_image_file);
+  } else if (payload.remove_cover_image) {
+    body.append('remove_cover_image', '1');
   }
-  return payload;
+
+  if (payload.table_of_contents_file instanceof File) {
+    body.append('table_of_contents_file', payload.table_of_contents_file);
+  } else if (payload.remove_table_of_contents_file) {
+    body.append('remove_table_of_contents_file', '1');
+  }
+
+  if (relatedLoaded.value) {
+    const relatedIds = (payload.related_products || []).map((p) => p.id);
+    if (relatedIds.length) {
+      relatedIds.forEach((id) => body.append('related_product_ids[]', String(id)));
+    } else {
+      body.append('related_product_ids', '');
+    }
+  }
+
+  if (isUpdate) {
+    body.append('_method', 'PUT');
+  }
+
+  return body;
 };
 
 const closeModal = () => {
@@ -765,6 +984,7 @@ const saveRecord = async () => {
     formErrors.value = {
       selling_price: [t('products.validation.sellingPriceGtPurchase')],
     };
+    focusFirstErrorTab();
     notificationStore.error(t('products.validation.sellingPriceGtPurchase'), t('common.errorTitle'));
     return;
   }
@@ -772,10 +992,11 @@ const saveRecord = async () => {
   modalLoading.value = true;
 
   try {
-    const response =
-      modalMode.value === 'create'
-        ? await api.post('/products', buildPayload())
-        : await api.put(`/products/${activeRecordId.value}`, buildPayload());
+    const isUpdate = modalMode.value !== 'create';
+    const url = isUpdate ? `/products/${activeRecordId.value}` : '/products';
+    const response = await api.post(url, buildProductFormData(isUpdate), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
 
     notificationStore.success(response.data.message || t('common.successSave'), t('common.successTitle'));
     closeModal();
@@ -784,6 +1005,7 @@ const saveRecord = async () => {
   } catch (err) {
     if (err.response?.status === 422 && err.response?.data?.errors) {
       formErrors.value = err.response.data.errors;
+      focusFirstErrorTab();
       notificationStore.error(t('common.validationError'), t('common.errorTitle'));
     } else {
       notificationStore.error(err.response?.data?.message || t('common.errorTitle'), t('common.errorTitle'));

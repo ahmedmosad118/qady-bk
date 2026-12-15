@@ -8,11 +8,14 @@
       :aria-expanded="isOpen"
       aria-haspopup="listbox"
       :disabled="disabled"
-      class="qady-select-trigger group flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-xl border px-3.5 text-start text-xs font-medium transition-all duration-150 sm:text-[13px]"
+      class="qady-select-trigger group flex w-full min-w-0 items-center justify-between gap-2 border text-start font-medium transition-all duration-150"
       :class="[
+        size === 'sm'
+          ? 'h-8 rounded-lg px-2.5 text-xs'
+          : 'h-10 rounded-xl px-3.5 text-xs sm:text-[13px]',
         isOpen
-          ? 'border-slate-400/80 bg-[var(--card)] ring-2 ring-slate-900/5 dark:border-slate-500 dark:ring-white/10'
-          : 'border-[var(--border)] bg-[var(--bg)] hover:border-slate-300 hover:bg-[var(--card)] dark:hover:border-slate-600',
+          ? 'border-[var(--crimson)]/70 bg-[var(--card)] ring-2 ring-[var(--crimson)]/10 shadow-xs'
+          : 'border-[var(--border)] bg-[var(--bg)] hover:border-slate-300/90 hover:bg-[var(--card)] dark:hover:border-slate-600',
         disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer',
       ]"
       @click="toggleDropdown"
@@ -70,7 +73,7 @@
           ref="dropdownRef"
           :dir="isRtl ? 'rtl' : 'ltr'"
           :style="dropdownCoords"
-          class="fixed z-[1100] flex flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[0_14px_34px_-10px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_-12px_rgba(0,0,0,0.72)]"
+          class="fixed z-[1100] flex flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[0_16px_38px_-12px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_48px_-12px_rgba(0,0,0,0.72)]"
           role="listbox"
           @keydown="onPanelKeyDown"
         >
@@ -91,7 +94,7 @@
                 type="text"
                 autocomplete="off"
                 :placeholder="formatLabel(searchPlaceholder) || $t('common.search')"
-                class="qady-select-search h-8.5 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ps-8 pe-7 text-start text-xs font-medium text-[var(--text)] placeholder:text-[var(--muted)]/75 transition-colors focus:border-slate-400/80 focus:bg-[var(--card)] focus:ring-2 focus:ring-slate-900/5 dark:focus:border-slate-500 dark:focus:ring-white/10"
+                class="qady-select-search h-8.5 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] ps-8 pe-7 text-start text-xs font-medium text-[var(--text)] placeholder:text-[var(--muted)]/75 transition-colors focus:border-[var(--crimson)]/70 focus:bg-[var(--card)] focus:ring-2 focus:ring-[var(--crimson)]/10"
                 @focus="searchFocused = true"
                 @blur="searchFocused = false"
                 @click.stop
@@ -147,7 +150,7 @@
               class="qady-select-item flex min-h-[34px] w-full shrink-0 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-xs leading-5 transition-colors sm:text-[13px]"
               :class="[
                 isSelected(opt.value)
-                  ? 'bg-[var(--crimson)]/[0.05] font-bold text-[var(--text)] hover:bg-[var(--crimson)]/[0.08]'
+                  ? 'bg-[var(--crimson-soft)]/70 font-bold text-[var(--crimson)] hover:bg-[var(--crimson-soft)]'
                   : highlightedIndex === idx
                     ? 'bg-[#eef2f6] font-medium text-[var(--text)] dark:bg-white/[0.08]'
                     : 'font-medium text-[var(--text)] hover:bg-[#eef2f6] dark:hover:bg-white/[0.08]',
@@ -158,7 +161,7 @@
               <span class="min-w-0 flex-1 truncate">{{ formatLabel(opt.label) }}</span>
               <Check
                 v-if="isSelected(opt.value)"
-                class="h-3.5 w-3.5 shrink-0 text-[var(--crimson)]/80"
+                class="h-3.5 w-3.5 shrink-0 text-[var(--crimson)]"
                 aria-hidden="true"
               />
             </button>
@@ -286,6 +289,10 @@ const props = defineProps({
   excludeValues: {
     type: Array,
     default: () => [],
+  },
+  size: {
+    type: String,
+    default: 'md', // 'sm' | 'md'
   },
 });
 

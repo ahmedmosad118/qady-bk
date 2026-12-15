@@ -1,5 +1,5 @@
 <template>
-  <div class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+  <div class="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] print:overflow-visible print:rounded-lg print:border-slate-300 print:bg-white">
     <!-- Optional Toolbar (FilterToolbar, BulkActionsBar, etc.) -->
     <slot name="toolbar" />
 
@@ -21,13 +21,13 @@
     </div>
 
     <!-- Table Section -->
-    <div v-else class="overflow-x-auto">
-      <table class="w-full text-start text-sm">
-        <thead class="border-b border-[var(--border)] bg-[var(--bg)] text-xs font-bold text-[var(--muted)]">
+    <div v-else class="overflow-x-auto print:overflow-visible">
+      <table class="w-full text-start text-sm print:text-xs">
+        <thead class="border-b border-[var(--border)] bg-[var(--bg)] text-xs font-bold text-[var(--muted)] print:table-header-group print:border-slate-300 print:bg-slate-100 print:text-slate-800">
           <slot name="head" />
         </thead>
 
-        <tbody class="divide-y divide-[var(--border)]">
+        <tbody class="divide-y divide-[var(--border)] print:divide-slate-200">
           <tr v-if="loading">
             <td :colspan="colspan" class="py-16 text-center">
               <div class="inline-flex items-center gap-2 text-sm text-[var(--muted)]">
@@ -57,7 +57,7 @@
             v-for="(item, index) in items"
             v-else
             :key="item?.[rowKey] ?? index"
-            class="transition-colors hover:bg-[var(--bg)]/50"
+            class="transition-colors hover:bg-[var(--bg)]/50 print:break-inside-avoid"
             :class="{ 'cursor-pointer': rowClickable }"
             @click="rowClickable ? emit('row-click', item) : undefined"
           >

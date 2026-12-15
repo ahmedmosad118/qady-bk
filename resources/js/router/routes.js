@@ -36,6 +36,7 @@ import AccountingPeriodsView from '../views/accounting/AccountingPeriodsView.vue
 import JournalEntriesView from '../views/accounting/JournalEntriesView.vue';
 import AccountingSettingsView from '../views/accounting/AccountingSettingsView.vue';
 import SettingsView from '../views/settings/SettingsView.vue';
+import ProfileView from '../views/profile/ProfileView.vue';
 import StoreManagementView from '../views/store/StoreManagementView.vue';
 import ReportsView from '../views/reports/ReportsView.vue';
 import ComingSoonView from '../views/ComingSoonView.vue';
@@ -241,6 +242,12 @@ const routes = [
         name: 'expense-categories',
         component: ExpenseCategoriesView,
         meta: { titleKey: 'nav.expenseCategories', permission: 'expense_categories.view' },
+      },
+      {
+        path: 'profile',
+        name: 'profile',
+        component: ProfileView,
+        meta: { titleKey: 'profile.pageTitle' },
       },
       {
         path: 'settings',

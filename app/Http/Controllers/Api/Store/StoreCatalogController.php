@@ -82,7 +82,7 @@ class StoreCatalogController extends Controller
 
         $query = Product::query()
             ->visibleInShop()
-            ->with(['category.parent'])
+            ->with(['category.parent', 'media'])
             ->withStoreAvailableQuantity();
 
         if ($categoryId > 0) {
@@ -169,7 +169,7 @@ class StoreCatalogController extends Controller
 
         $books = $product->relatedProducts()
             ->visibleInShop()
-            ->with(['category.parent'])
+            ->with(['category.parent', 'media'])
             ->withStoreAvailableQuantity()
             ->get()
             ->map(fn (Product $related): array => $this->bookPresenter->present($related))

@@ -1,8 +1,10 @@
 <script setup>
 import {
   PhArrowRight,
+  PhArrowSquareOut,
   PhBookOpen,
   PhCheckCircle,
+  PhFilePdf,
   PhHeart,
   PhListBullets,
   PhShoppingBag,
@@ -37,6 +39,15 @@ const book = computed(
 )
 
 const isWished = computed(() => (book.value ? catalog.isWishlisted(book.value.id) : false))
+
+const isTocPdf = computed(() => {
+  const b = book.value
+  if (!b?.table_of_contents_url) return false
+  if (b.table_of_contents_mime) {
+    return b.table_of_contents_mime === 'application/pdf'
+  }
+  return b.table_of_contents_url.toLowerCase().split('?')[0].endsWith('.pdf')
+})
 
 const isInStock = computed(() => {
   const b = book.value
@@ -358,7 +369,54 @@ function goToCategory() {
                 <PhListBullets class="text-[#9E1B32]" aria-hidden="true" />
                 فهرس الكتاب
               </h2>
-              <ul v-if="book.toc && book.toc.length" class="mt-4 space-y-2.5 text-sm">
+              <div v-if="book.table_of_contents_url" class="mt-4">
+                <div v-if="isTocPdf" class="space-y-4">
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+                    style="border-color: var(--rule); background-color: var(--paper);"
+                  >
+                    <div class="flex min-w-0 items-center gap-3">
+                      <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#9E1B32]/10 text-[#9E1B32]">
+                        <PhFilePdf weight="fill" class="text-2xl" aria-hidden="true" />
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-sm font-bold">ملف فهرس الكتاب (PDF)</p>
+                      </div>
+                    </div>
+                    <a
+                      :href="book.table_of_contents_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn-press inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#7F1426]"
+                    >
+                      <PhArrowSquareOut class="text-base" aria-hidden="true" />
+                      <span>فتح / تحميل الفهرس</span>
+                    </a>
+                  </div>
+                  <iframe
+                    :src="book.table_of_contents_url"
+                    :title="`فهرس ${book.title}`"
+                    class="h-[500px] w-full rounded-2xl border"
+                    style="border-color: var(--rule); background-color: var(--paper);"
+                  />
+                </div>
+                <a
+                  v-else
+                  :href="book.table_of_contents_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="block overflow-hidden rounded-2xl border transition-opacity hover:opacity-95"
+                  style="border-color: var(--rule); background-color: var(--paper);"
+                >
+                  <img
+                    :src="book.table_of_contents_url"
+                    :alt="`فهرس ${book.title}`"
+                    loading="lazy"
+                    class="mx-auto max-h-[600px] w-full object-contain"
+                  />
+                </a>
+              </div>
+              <ul v-else-if="book.toc && book.toc.length" class="mt-4 space-y-2.5 text-sm">
                 <li
                   v-for="(item, idx) in book.toc"
                   :key="idx"

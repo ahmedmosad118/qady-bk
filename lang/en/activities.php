@@ -48,6 +48,17 @@ return [
         'payment_method' => 'Payment Methods',
     ],
 
+    'setting_types' => [
+        'store_sections' => 'Storefront Sections',
+        'store_status' => 'Storefront Status',
+        'accounting' => 'Accounting Settings',
+        'purchase' => 'Purchase Settings',
+        'general' => 'General Settings',
+        'company' => 'Company Profile',
+        'pos' => 'POS Settings',
+        'inventory' => 'Inventory Settings',
+    ],
+
     'fields' => [
         'name' => 'Name',
         'email' => 'Email',

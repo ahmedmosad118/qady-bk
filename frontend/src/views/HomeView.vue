@@ -5,6 +5,8 @@ import {
   PhBookBookmark,
   PhBookOpenText,
   PhBuildings,
+  PhCaretLeft,
+  PhCaretRight,
   PhClock,
   PhColumns,
   PhCrown,
@@ -368,7 +370,8 @@ async function submitInquiry() {
         </section>
 
         <!-- Specialty Categories (Dynamic from Catalog) -->
-        <section v-else-if="section.type === 'categories'" id="categories" class="px-4 py-16 sm:px-6 md:py-20">
+        <div v-else-if="section.type === 'categories'">
+        <section id="categories" class="px-4 py-16 sm:px-6 md:py-20">
           <div class="mx-auto max-w-7xl">
             <div class="flex flex-col justify-between gap-4 md:flex-row md:items-end">
               <div>
@@ -479,6 +482,7 @@ async function submitInquiry() {
           </div>
         </div>
       </section>
+        </div>
 
         <!-- Full Catalog (Dynamic Books) -->
         <section

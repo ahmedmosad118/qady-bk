@@ -375,6 +375,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::apiResource('governorates', GovernorateController::class);
     Route::apiResource('coupons', CouponController::class);
     Route::get('/store/orders', [StoreOrderController::class, 'index']);
+    Route::get('/store/orders/pending-summary', [StoreOrderController::class, 'pendingSummary']);
     Route::get('/store/orders/{storeOrder}', [StoreOrderController::class, 'show'])->whereNumber('storeOrder');
     Route::patch('/store/orders/{storeOrder}/status', [StoreOrderController::class, 'updateStatus'])->whereNumber('storeOrder');
     Route::get('/store/settings/status', [StoreStatusController::class, 'show']);

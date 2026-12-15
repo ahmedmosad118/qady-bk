@@ -1,8 +1,9 @@
 <template>
   <div class="relative" ref="dropdownRef">
     <button
+      type="button"
       @click="isOpen = !isOpen"
-      class="flex items-center gap-1.5 p-0.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800/80 transition-colors cursor-pointer group"
+      class="group flex items-center gap-2 rounded-xl p-1 transition-colors hover:bg-[var(--bg)] cursor-pointer"
       :title="authStore.user?.name || $t('header.user')"
     >
       <div class="relative">
@@ -12,83 +13,100 @@
           alt=""
           class="h-8 w-8 rounded-full object-cover ring-2 ring-[var(--crimson)]/20 transition-all group-hover:ring-[var(--crimson)]/50"
         />
-        <span class="absolute -bottom-0.5 -end-0.5 h-2 w-2 rounded-full bg-[#2F9E63] ring-2 ring-white dark:ring-[var(--card)]"></span>
+        <span class="absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full bg-[var(--success)] ring-2 ring-[var(--card)]"></span>
       </div>
-      <ChevronDown class="h-3.5 w-3.5 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-200 transition-transform duration-200" :class="{ 'rotate-180': isOpen }" />
+      <ChevronDown
+        class="h-3.5 w-3.5 text-[var(--muted)] transition-transform duration-200 group-hover:text-[var(--text)]"
+        :class="{ 'rotate-180': isOpen }"
+      />
     </button>
 
     <!-- Dropdown Menu -->
     <div
       v-if="isOpen"
-      class="absolute end-0 mt-2 w-64 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl dark:border-gray-800 dark:bg-gray-900 z-50 animate-in fade-in zoom-in-95 duration-150"
+      class="absolute end-0 z-50 mt-2.5 w-72 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-xl shadow-black/5 dark:shadow-black/30 animate-in fade-in zoom-in-95 duration-150"
     >
-      <div class="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 mb-1 text-start">
-        <p class="text-sm font-bold text-gray-900 dark:text-white">{{ authStore.user?.name }}</p>
-        <p class="truncate font-mono text-sm text-gray-500 dark:text-gray-400">{{ authStore.user?.email }}</p>
-        <div class="mt-1.5 flex flex-wrap gap-1">
-          <span
-            v-for="role in authStore.roles"
-            :key="role"
-            class="rounded-md bg-[#A3162B]/10 px-1.5 py-0.5 text-sm font-bold text-[#8A1226] dark:text-[#E0344B]"
-          >
-            {{ role }}
-          </span>
+      <!-- User Summary Header -->
+      <div class="mb-2 flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 p-3 text-start">
+        <img
+          :src="currentAvatarUrl"
+          @error="handleAvatarError"
+          alt=""
+          class="h-11 w-11 shrink-0 rounded-xl object-cover ring-2 ring-[var(--crimson)]/20"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-extrabold text-[var(--text)]">
+            {{ authStore.user?.name }}
+          </p>
+          <p class="truncate font-mono text-xs text-[var(--muted)]" dir="ltr">
+            {{ authStore.user?.email }}
+          </p>
+          <div v-if="authStore.roles.length" class="mt-1.5 flex flex-wrap gap-1">
+            <span
+              v-for="role in authStore.roles"
+              :key="role"
+              class="rounded-full bg-[var(--crimson-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--crimson)]"
+            >
+              {{ role }}
+            </span>
+          </div>
         </div>
       </div>
 
-      <!-- Profile & Settings Actions -->
-      <router-link
-        to="/profile"
-        @click="isOpen = false"
-        class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800 transition-colors text-start"
-      >
-        <User class="h-4 w-4 text-[#A3162B]" />
-        <span>{{ $t('header.profile') }}</span>
-      </router-link>
+      <!-- Navigation Links -->
+      <div class="space-y-1">
+        <router-link
+          to="/profile"
+          @click="isOpen = false"
+          active-class="bg-[var(--crimson-soft)]/70 text-[var(--crimson)]"
+          class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--bg)]"
+        >
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--crimson-soft)] text-[var(--crimson)]">
+            <User class="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span>{{ $t('header.profile') }}</span>
+        </router-link>
 
-      <router-link
-        to="/settings"
-        @click="isOpen = false"
-        class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800 transition-colors text-start"
-      >
-        <Settings class="h-4 w-4 text-slate-400" />
-        <span>{{ $t('header.settings') }}</span>
-      </router-link>
+        <router-link
+          to="/settings"
+          @click="isOpen = false"
+          active-class="bg-[var(--crimson-soft)]/70 text-[var(--crimson)]"
+          class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--bg)]"
+        >
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg)] text-[var(--muted)] transition-colors group-hover:text-[var(--text)]">
+            <Settings class="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span>{{ $t('header.settings') }}</span>
+        </router-link>
+      </div>
 
-      <div class="my-1 border-t border-gray-100 dark:border-gray-800"></div>
+      <div class="my-2 border-t border-[var(--border)]"></div>
 
+      <!-- Logout -->
       <button
+        type="button"
         @click="handleLogout"
-        class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30 transition-colors text-start"
+        class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start text-sm font-bold text-[var(--crimson)] transition-colors hover:bg-[var(--crimson-soft)]/60 cursor-pointer"
       >
-        <LogOut class="h-4 w-4 text-rose-500" />
+        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--crimson-soft)] text-[var(--crimson)]">
+          <LogOut class="h-4 w-4" aria-hidden="true" />
+        </span>
         <span>{{ $t('header.logout') }}</span>
       </button>
     </div>
-
-    <!-- User Profile Modal -->
-    <UserProfileModal
-      :show="showProfileModal"
-      :initial-tab="profileModalTab"
-      @close="showProfileModal = false"
-    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { ChevronDown, User, Palette, Settings, LogOut } from 'lucide-vue-next';
+import { ChevronDown, User, Settings, LogOut } from 'lucide-vue-next';
 import { useAuthStore } from '../../stores/auth';
-import UserProfileModal from './UserProfileModal.vue';
 
 const authStore = useAuthStore();
 const router = useRouter();
 const isOpen = ref(false);
 const dropdownRef = ref(null);
-
-const showProfileModal = ref(false);
-const profileModalTab = ref('info');
 
 const generateSvgFallback = (name) => {
   const initial = Array.from((name || 'U').trim())[0] || 'U';
@@ -104,12 +122,6 @@ const currentAvatarUrl = computed(() => {
 
 const handleAvatarError = (e) => {
   e.target.src = generateSvgFallback(authStore.user?.name);
-};
-
-const openProfileModal = (tab = 'info') => {
-  profileModalTab.value = tab;
-  showProfileModal.value = true;
-  isOpen.value = false;
 };
 
 const handleLogout = async () => {

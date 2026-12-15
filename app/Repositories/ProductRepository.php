@@ -19,7 +19,7 @@ class ProductRepository
     public function filteredQuery(array $filters = []): Builder
     {
         $query = Product::query()
-            ->with('category:id,name,parent_id')
+            ->with(['category:id,name,parent_id', 'media'])
             ->withSum('warehouseStocks', 'quantity');
 
         if (! empty($filters['ids'])) {
@@ -60,8 +60,10 @@ class ProductRepository
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $limit = min(max($perPage, 1), 100);
+        $paginator = $this->filteredQuery($filters)->paginate($limit);
+        $paginator->getCollection()->each->append(Product::MEDIA_APPENDS);
 
-        return $this->filteredQuery($filters)->paginate($limit);
+        return $paginator;
     }
 
     /**
@@ -91,6 +93,8 @@ class ProductRepository
      */
     public function findById(int $id): ?Product
     {
-        return Product::with('category:id,name,parent_id')->find($id);
+        return Product::with(['category:id,name,parent_id', 'media'])
+            ->find($id)
+            ?->append(Product::MEDIA_APPENDS);
     }
 }

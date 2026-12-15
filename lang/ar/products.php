@@ -28,6 +28,10 @@ return [
         'size_max' => 'المقاس لا يزيد عن 50 حرفًا.',
         'table_of_contents_max' => 'الفهرس طويل جدًا.',
         'description_max' => 'الوصف طويل جدًا.',
+        'cover_image_file_invalid' => 'صورة الغلاف يجب أن تكون بصيغة JPG أو PNG أو WebP أو GIF.',
+        'cover_image_file_max' => 'حجم صورة الغلاف لا يزيد عن :max ميجابايت.',
+        'table_of_contents_file_invalid' => 'ملف الفهرس يجب أن يكون بصيغة PDF أو صورة (JPG, PNG, WebP, GIF).',
+        'table_of_contents_file_max' => 'حجم ملف الفهرس لا يزيد عن :max ميجابايت.',
     ],
 
     'barcode_print' => [

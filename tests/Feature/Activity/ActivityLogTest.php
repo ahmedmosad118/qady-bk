@@ -262,4 +262,61 @@ class ActivityLogTest extends TestCase
 
         $this->assertSame(0, Activity::query()->count());
     }
+
+    public function test_activity_handles_array_properties_without_array_to_string_conversion(): void
+    {
+        $this->actingAsUserWithPermissions(['activities.view']);
+
+        Activity::query()->create([
+            'log_name' => 'product',
+            'description' => 'updated',
+            'event' => 'updated',
+            'properties' => [
+                'old' => [
+                    'name' => 'Old Book',
+                    'gallery' => ['a.jpg'],
+                ],
+                'attributes' => [
+                    'name' => 'New Book',
+                    'gallery' => ['a.jpg', 'b.jpg'],
+                ],
+            ],
+        ]);
+
+        $this->getJson('/api/activities')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.0.row_changes.0.key', 'name')
+            ->assertJsonPath('data.0.row_changes.0.old', 'Old Book')
+            ->assertJsonPath('data.0.row_changes.0.new', 'New Book');
+    }
+
+    public function test_setting_activities_translate_subject_name_and_resolve_store_links(): void
+    {
+        App::setLocale('ar');
+
+        $sectionsActivity = Activity::query()->create([
+            'log_name' => 'setting',
+            'description' => 'updated',
+            'event' => 'updated',
+            'properties' => [
+                'attributes' => ['type' => 'store_sections'],
+            ],
+        ]);
+
+        $statusActivity = Activity::query()->create([
+            'log_name' => 'setting',
+            'description' => 'updated',
+            'event' => 'updated',
+            'properties' => [
+                'attributes' => ['type' => 'store_status'],
+            ],
+        ]);
+
+        $this->assertSame('أقسام الموقع الإلكتروني', $sectionsActivity->subject_name);
+        $this->assertSame('/store-management?tab=sections', $sectionsActivity->link);
+
+        $this->assertSame('حالة المتجر الإلكتروني', $statusActivity->subject_name);
+        $this->assertSame('/store-management?tab=status', $statusActivity->link);
+    }
 }

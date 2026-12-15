@@ -28,6 +28,10 @@ return [
         'size_max' => 'The size may not exceed 50 characters.',
         'table_of_contents_max' => 'The table of contents is too long.',
         'description_max' => 'The description is too long.',
+        'cover_image_file_invalid' => 'The cover image must be a JPG, PNG, WebP or GIF file.',
+        'cover_image_file_max' => 'The cover image may not be larger than :max MB.',
+        'table_of_contents_file_invalid' => 'The table of contents must be a PDF or an image (JPG, PNG, WebP, GIF).',
+        'table_of_contents_file_max' => 'The table of contents file may not be larger than :max MB.',
     ],
 
     'barcode_print' => [

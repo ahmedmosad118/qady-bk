@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5">
-    <!-- Page Header -->
-    <PageHeader :title="$t('reports.title')" :subtitle="$t('reports.subtitle')">
+    <!-- Page Header (screen only) -->
+    <PageHeader class="print:hidden" :title="$t('reports.title')" :subtitle="$t('reports.subtitle')">
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 print:hidden">
           <button
@@ -24,6 +24,22 @@
         </div>
       </template>
     </PageHeader>
+
+    <!-- Print-Only Formal Report Header -->
+    <div class="hidden border-b-2 border-[var(--crimson)] pb-3 print:block">
+      <div class="flex items-center justify-between gap-4 text-[11px] font-semibold text-slate-600">
+        <span>{{ $t('reports.printBrand') }}</span>
+        <span>{{ $t('reports.printedAt') }}: {{ printedAtText }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-baseline justify-between gap-3">
+        <h1 class="text-xl font-black tracking-tight text-slate-900">
+          {{ activeReportTitle }}
+        </h1>
+        <p v-if="printFilterSummary.length > 0" class="text-xs font-medium text-slate-600">
+          {{ printFilterSummary.join('  ·  ') }}
+        </p>
+      </div>
+    </div>
 
     <!-- Report Tabs -->
     <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 print:hidden">
@@ -49,20 +65,15 @@
       <div class="flex flex-wrap items-end gap-3">
         <!-- Date Preset (hidden for inventory-valuation) -->
         <template v-if="activeReport !== 'inventory-valuation' && activeReport !== 'aging'">
-          <div class="min-w-[150px]">
+          <div class="min-w-[165px]">
             <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.period') }}</label>
-            <select
+            <SearchableSelect
               v-model="filters.preset"
-              class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-              @change="onPresetChange"
-            >
-              <option value="today">{{ $t('reports.presets.today') }}</option>
-              <option value="yesterday">{{ $t('reports.presets.yesterday') }}</option>
-              <option value="this_week">{{ $t('reports.presets.this_week') }}</option>
-              <option value="this_month">{{ $t('reports.presets.this_month') }}</option>
-              <option value="previous_month">{{ $t('reports.presets.previous_month') }}</option>
-              <option value="custom">{{ $t('reports.presets.custom') }}</option>
-            </select>
+              :options="presetOptions"
+              :clearable="false"
+              :show-search-always="false"
+              @update:modelValue="onPresetChange"
+            />
           </div>
 
           <template v-if="filters.preset === 'custom'">
@@ -99,34 +110,27 @@
         </div>
 
         <!-- Sales Group By -->
-        <div v-if="activeReport === 'sales-summary'" class="min-w-[170px]">
+        <div v-if="activeReport === 'sales-summary'" class="min-w-[190px]">
           <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.groupBy') }}</label>
-          <select
+          <SearchableSelect
             v-model="filters.group_by"
-            class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-            @change="loadReport(1)"
-          >
-            <option value="book">{{ $t('reports.groupOptions.book') }}</option>
-            <option value="author">{{ $t('reports.groupOptions.author') }}</option>
-            <option value="publisher">{{ $t('reports.groupOptions.publisher') }}</option>
-            <option value="category">{{ $t('reports.groupOptions.category') }}</option>
-            <option value="cashier">{{ $t('reports.groupOptions.cashier') }}</option>
-            <option value="payment_method">{{ $t('reports.groupOptions.payment_method') }}</option>
-          </select>
+            :options="groupByOptions"
+            :clearable="false"
+            :show-search-always="false"
+            @update:modelValue="loadReport(1)"
+          />
         </div>
 
         <!-- Shifts Status -->
-        <div v-if="activeReport === 'shifts'" class="min-w-[140px]">
+        <div v-if="activeReport === 'shifts'" class="min-w-[150px]">
           <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.status') }}</label>
-          <select
+          <SearchableSelect
             v-model="filters.status"
-            class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-            @change="loadReport(1)"
-          >
-            <option value="all">{{ $t('common.all') }}</option>
-            <option value="open">{{ $t('reports.shiftStatuses.open') }}</option>
-            <option value="closed">{{ $t('reports.shiftStatuses.closed') }}</option>
-          </select>
+            :options="shiftStatusOptions"
+            :clearable="false"
+            :show-search-always="false"
+            @update:modelValue="loadReport(1)"
+          />
         </div>
 
         <!-- Inventory Filters -->
@@ -135,24 +139,21 @@
             <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.warehouse') }}</label>
             <SearchableSelect
               v-model="filters.warehouse_id"
-              :fetcher="warehouseFetcher"
+              :fetch-options="warehouseFetcher"
               :placeholder="$t('common.all')"
               :clearable="true"
               @update:modelValue="loadReport(1)"
             />
           </div>
-          <div class="min-w-[150px]">
+          <div class="min-w-[165px]">
             <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.stockStatus') }}</label>
-            <select
+            <SearchableSelect
               v-model="filters.stock_status"
-              class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-              @change="loadReport(1)"
-            >
-              <option value="all">{{ $t('common.all') }}</option>
-              <option value="in_stock">{{ $t('reports.stockStatuses.in_stock') }}</option>
-              <option value="low_stock">{{ $t('reports.stockStatuses.low_stock') }}</option>
-              <option value="out_of_stock">{{ $t('reports.stockStatuses.out_of_stock') }}</option>
-            </select>
+              :options="stockStatusOptions"
+              :clearable="false"
+              :show-search-always="false"
+              @update:modelValue="loadReport(1)"
+            />
           </div>
         </template>
 
@@ -161,7 +162,7 @@
           <label class="mb-1 block text-xs font-bold text-[var(--muted)]">{{ $t('reports.selectAccount') }}</label>
           <SearchableSelect
             v-model="filters.account_id"
-            :fetcher="accountFetcher"
+            :fetch-options="accountFetcher"
             :placeholder="$t('reports.selectAccountPlaceholder')"
             :clearable="true"
             @update:modelValue="loadReport(1)"
@@ -183,14 +184,14 @@
     </div>
 
     <!-- Summary Strip -->
-    <div v-if="summaryCards.length > 0" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div v-if="summaryCards.length > 0" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 print:grid-flow-col print:auto-cols-fr print:gap-2">
       <div
         v-for="card in summaryCards"
         :key="card.label"
-        class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+        class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 print:rounded-lg print:border-slate-300 print:bg-slate-50/70 print:p-2.5"
       >
-        <p class="text-xs font-semibold text-[var(--muted)]">{{ card.label }}</p>
-        <p class="mt-1.5 text-lg font-extrabold text-[var(--text)]">{{ card.value }}</p>
+        <p class="text-xs font-semibold text-[var(--muted)] print:text-[10px] print:text-slate-600">{{ card.label }}</p>
+        <p class="mt-1.5 text-lg font-extrabold text-[var(--text)] print:mt-1 print:text-sm print:text-slate-900">{{ card.value }}</p>
       </div>
     </div>
 
@@ -402,7 +403,7 @@ import { formatMoney, formatQuantity } from '../../utils/format';
 import { formatDate } from '../../utils/date';
 import { extractApiError } from '../../utils/apiError';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const reportTabs = [
   { key: 'sales-summary', labelKey: 'reports.tabs.salesSummary', icon: BookOpen },
@@ -443,6 +444,37 @@ const accountFetcher = createPaginatedFetcher('/accounting/accounts', { is_activ
   value: a.id,
   label: `${a.code} — ${a.name}`,
 }));
+
+const presetOptions = computed(() => [
+  { value: 'today', label: t('reports.presets.today') },
+  { value: 'yesterday', label: t('reports.presets.yesterday') },
+  { value: 'this_week', label: t('reports.presets.this_week') },
+  { value: 'this_month', label: t('reports.presets.this_month') },
+  { value: 'previous_month', label: t('reports.presets.previous_month') },
+  { value: 'custom', label: t('reports.presets.custom') },
+]);
+
+const groupByOptions = computed(() => [
+  { value: 'book', label: t('reports.groupOptions.book') },
+  { value: 'author', label: t('reports.groupOptions.author') },
+  { value: 'publisher', label: t('reports.groupOptions.publisher') },
+  { value: 'category', label: t('reports.groupOptions.category') },
+  { value: 'cashier', label: t('reports.groupOptions.cashier') },
+  { value: 'payment_method', label: t('reports.groupOptions.payment_method') },
+]);
+
+const shiftStatusOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'open', label: t('reports.shiftStatuses.open') },
+  { value: 'closed', label: t('reports.shiftStatuses.closed') },
+]);
+
+const stockStatusOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'in_stock', label: t('reports.stockStatuses.in_stock') },
+  { value: 'low_stock', label: t('reports.stockStatuses.low_stock') },
+  { value: 'out_of_stock', label: t('reports.stockStatuses.out_of_stock') },
+]);
 
 const tableColspan = computed(() => {
   const map = {
@@ -609,7 +641,59 @@ const handleExport = async () => {
   }
 };
 
+const activeReportTitle = computed(() => {
+  const tab = reportTabs.find((item) => item.key === activeReport.value);
+  return tab ? t(tab.labelKey) : t('reports.title');
+});
+
+const printedAt = ref(new Date());
+const printedAtText = computed(() => {
+  const loc = locale.value === 'ar' ? 'ar-EG' : 'en-US';
+  return printedAt.value.toLocaleString(loc, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+});
+
+const printFilterSummary = computed(() => {
+  const parts = [];
+  if (activeReport.value !== 'inventory-valuation' && activeReport.value !== 'aging') {
+    if (filters.preset === 'custom' && filters.date_from && filters.date_to) {
+      parts.push(`${t('reports.period')}: ${filters.date_from} — ${filters.date_to}`);
+    } else {
+      parts.push(`${t('reports.period')}: ${t(`reports.presets.${filters.preset}`)}`);
+    }
+  }
+  if (activeReport.value === 'aging' && filters.date_to) {
+    parts.push(`${t('reports.asOfDate')}: ${filters.date_to}`);
+  }
+  if (activeReport.value === 'sales-summary') {
+    parts.push(`${t('reports.groupBy')}: ${t(`reports.groupOptions.${filters.group_by}`)}`);
+  } else if (activeReport.value === 'shifts') {
+    const statusLabel = filters.status === 'all' ? t('common.all') : t(`reports.shiftStatuses.${filters.status}`);
+    parts.push(`${t('reports.status')}: ${statusLabel}`);
+  } else if (activeReport.value === 'inventory-valuation') {
+    const stockLabel = filters.stock_status === 'all' ? t('common.all') : t(`reports.stockStatuses.${filters.stock_status}`);
+    parts.push(`${t('reports.stockStatus')}: ${stockLabel}`);
+  }
+  if (activeReport.value !== 'account-statement' && filters.search?.trim()) {
+    parts.push(`${t('common.search')}: ${filters.search.trim()}`);
+  }
+  return parts;
+});
+
 const handlePrint = () => {
+  printedAt.value = new Date();
+  const prevTitle = document.title;
+  document.title = activeReportTitle.value;
+  const restore = () => {
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', restore);
+  };
+  window.addEventListener('afterprint', restore);
   window.print();
 };
 

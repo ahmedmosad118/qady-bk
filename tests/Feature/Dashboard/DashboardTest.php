@@ -42,6 +42,7 @@ use App\Models\PosShift;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\PurchaseInvoice;
+use App\Models\Role;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -71,6 +72,13 @@ class DashboardTest extends TestCase
         parent::setUp();
 
         $this->user = User::factory()->create();
+        $superAdminRole = Role::query()->create([
+            'name' => 'Super Admin',
+            'guard_name' => 'web',
+            'is_super_admin' => true,
+            'is_system' => true,
+        ]);
+        $this->user->assignRole($superAdminRole);
         Sanctum::actingAs($this->user);
 
         $this->seed(PaymentMethodSeeder::class);
@@ -88,6 +96,15 @@ class DashboardTest extends TestCase
 
         $this->getJson('/api/dashboard')
             ->assertUnauthorized();
+    }
+
+    public function test_non_super_admin_cannot_access_dashboard(): void
+    {
+        $regularUser = User::factory()->create();
+        Sanctum::actingAs($regularUser);
+
+        $this->getJson('/api/dashboard')
+            ->assertForbidden();
     }
 
     public function test_dashboard_validates_date_range_parameters(): void

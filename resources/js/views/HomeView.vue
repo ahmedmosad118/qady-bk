@@ -7,11 +7,11 @@
           {{ greeting }}
         </h1>
         <p class="mt-1 text-sm text-[var(--muted)]">
-          {{ formattedToday }} — {{ $t('dashboard.summary') }}
+          {{ formattedToday }} — {{ canViewDashboard ? $t('dashboard.summary') : $t('dashboard.workspace.subtitle') }}
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="canViewDashboard" class="flex flex-wrap items-center gap-2">
         <router-link
           to="/pos"
           class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--crimson)] px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[var(--crimson-hover)]"
@@ -29,7 +29,46 @@
       </div>
     </div>
 
-    <!-- Global Date Range Controls -->
+    <!-- Non-Admin Workspace View -->
+    <template v-if="!canViewDashboard">
+      <section class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-base font-extrabold text-[var(--text)]">
+            {{ $t('dashboard.workspace.quickAccess') }}
+          </h2>
+          <span
+            v-if="authStore.roles.length"
+            class="rounded-full bg-[var(--crimson-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--crimson)]"
+          >
+            {{ authStore.roles[0] }}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <router-link
+            v-for="item in accessibleShortcuts"
+            :key="item.to"
+            :to="item.to"
+            class="group flex items-start gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/50 p-4 transition-all hover:border-[var(--crimson)]/40 hover:bg-[var(--card)]"
+          >
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--crimson-soft)] text-[var(--crimson)] transition-transform group-hover:scale-105">
+              <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-bold text-[var(--text)] group-hover:text-[var(--crimson)]">
+                {{ item.title }}
+              </p>
+              <p class="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                {{ item.desc }}
+              </p>
+            </div>
+          </router-link>
+        </div>
+      </section>
+    </template>
+
+    <!-- Global Date Range Controls (Super Admin / Dashboard Permission) -->
+    <template v-else>
     <DashboardDateControls
       :preset="dashboardStore.preset"
       :date-from="dashboardStore.dateFrom"
@@ -84,15 +123,6 @@
         />
       </div>
 
-      <!-- Net Profit Availability Notice -->
-      <div
-        v-if="!data.financial?.net_profit?.available"
-        class="flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-xs text-[var(--muted)]"
-      >
-        <Info class="h-4 w-4 shrink-0 text-[var(--gold-strong)]" aria-hidden="true" />
-        <span>{{ $t('dashboard.kpis.netProfitUnavailable') }}</span>
-      </div>
-
       <!-- Sales Trend & Product Performance -->
       <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div class="xl:col-span-7">
@@ -119,6 +149,7 @@
         <BusinessInsightsPanel :insights="data.insights || []" />
       </div>
     </template>
+    </template>
   </div>
 </template>
 
@@ -129,12 +160,12 @@ import {
   AlertCircle,
   Banknote,
   FilePlus2,
-  Info,
   PackageCheck,
   Receipt,
   ShoppingBag,
   ShoppingCart,
   TrendingUp,
+  User,
   Wallet,
 } from 'lucide-vue-next';
 import { useAuthStore } from '../stores/auth';
@@ -155,6 +186,63 @@ const authStore = useAuthStore();
 const dashboardStore = useDashboardStore();
 
 const data = computed(() => dashboardStore.data);
+const canViewDashboard = computed(() => authStore.isSuperAdmin || authStore.hasPermission('dashboard.view'));
+
+const accessibleShortcuts = computed(() => {
+  const candidates = [
+    {
+      to: '/pos',
+      permission: 'pos.sell',
+      icon: ShoppingCart,
+      title: t('dashboard.workspace.cards.pos'),
+      desc: t('dashboard.workspace.cards.posDesc'),
+    },
+    {
+      to: '/pos/sales',
+      permission: 'pos.sales.view',
+      icon: Receipt,
+      title: t('dashboard.workspace.cards.posSales'),
+      desc: t('dashboard.workspace.cards.posSalesDesc'),
+    },
+    {
+      to: '/products',
+      permission: 'products.view',
+      icon: ShoppingBag,
+      title: t('dashboard.workspace.cards.products'),
+      desc: t('dashboard.workspace.cards.productsDesc'),
+    },
+    {
+      to: '/purchase-invoices',
+      permission: 'purchase_invoices.view',
+      icon: FilePlus2,
+      title: t('dashboard.workspace.cards.purchases'),
+      desc: t('dashboard.workspace.cards.purchasesDesc'),
+    },
+    {
+      to: '/inventory/movements',
+      permission: 'inventory.view',
+      icon: PackageCheck,
+      title: t('dashboard.workspace.cards.inventory'),
+      desc: t('dashboard.workspace.cards.inventoryDesc'),
+    },
+    {
+      to: '/expenses',
+      permission: 'expenses.view',
+      icon: Wallet,
+      title: t('dashboard.workspace.cards.expenses'),
+      desc: t('dashboard.workspace.cards.expensesDesc'),
+    },
+  ].filter((item) => authStore.hasPermission(item.permission));
+
+  candidates.push({
+    to: '/profile',
+    icon: User,
+    title: t('dashboard.workspace.cards.profile'),
+    desc: t('dashboard.workspace.cards.profileDesc'),
+  });
+
+  return candidates;
+});
 
 const greeting = computed(() => {
   const key = new Date().getHours() < 12 ? 'dashboard.greetingMorning' : 'dashboard.greetingEvening';
@@ -261,6 +349,8 @@ const handleCustomApply = ({ dateFrom, dateTo }) => {
 };
 
 onMounted(() => {
-  dashboardStore.loadDashboard();
+  if (canViewDashboard.value) {
+    dashboardStore.loadDashboard();
+  }
 });
 </script>

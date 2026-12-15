@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Product;
 
+use App\Models\Product;
 use App\Models\ProductCategory;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -12,6 +13,16 @@ class StoreProductRequest extends FormRequest
      * Maximum number of manually related ("you may also like") books per product.
      */
     public const int MAX_RELATED_PRODUCTS = 20;
+
+    /**
+     * Maximum cover image size in kilobytes (5 MB).
+     */
+    public const int MAX_COVER_IMAGE_KB = 5120;
+
+    /**
+     * Maximum table of contents file size in kilobytes (10 MB).
+     */
+    public const int MAX_TABLE_OF_CONTENTS_KB = 10240;
 
     public function authorize(): bool
     {
@@ -34,6 +45,13 @@ class StoreProductRequest extends FormRequest
             'edition' => ['nullable', 'string', 'max:100'],
             'publication_year' => ['nullable', 'integer', 'min:1000', 'max:2100'],
             'cover_image' => ['nullable', 'string', 'max:255'],
+            'cover_image_file' => [
+                'nullable',
+                'file',
+                'mimetypes:'.implode(',', Product::IMAGE_MIME_TYPES),
+                'max:'.self::MAX_COVER_IMAGE_KB,
+            ],
+            'remove_cover_image' => ['sometimes', 'boolean'],
             'pages_count' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'language' => ['nullable', 'string', 'max:100'],
             'volumes_count' => ['nullable', 'integer', 'min:1', 'max:1000'],
@@ -41,6 +59,13 @@ class StoreProductRequest extends FormRequest
             'binding_type' => ['nullable', 'string', 'max:100'],
             'size' => ['nullable', 'string', 'max:50'],
             'table_of_contents' => ['nullable', 'string', 'max:65000'],
+            'table_of_contents_file' => [
+                'nullable',
+                'file',
+                'mimetypes:'.implode(',', Product::TABLE_OF_CONTENTS_MIME_TYPES),
+                'max:'.self::MAX_TABLE_OF_CONTENTS_KB,
+            ],
+            'remove_table_of_contents_file' => ['sometimes', 'boolean'],
             'description' => ['nullable', 'string', 'max:65000'],
             'purchase_price' => ['required', 'numeric', 'min:0', 'max:9999999999'],
             'selling_price' => [
@@ -116,6 +141,12 @@ class StoreProductRequest extends FormRequest
             'size.max' => $l['size_max'],
             'table_of_contents.max' => $l['table_of_contents_max'],
             'description.max' => $l['description_max'],
+            'cover_image_file.file' => $l['cover_image_file_invalid'],
+            'cover_image_file.mimetypes' => $l['cover_image_file_invalid'],
+            'cover_image_file.max' => __('products.validation.cover_image_file_max', ['max' => self::MAX_COVER_IMAGE_KB / 1024]),
+            'table_of_contents_file.file' => $l['table_of_contents_file_invalid'],
+            'table_of_contents_file.mimetypes' => $l['table_of_contents_file_invalid'],
+            'table_of_contents_file.max' => __('products.validation.table_of_contents_file_max', ['max' => self::MAX_TABLE_OF_CONTENTS_KB / 1024]),
         ];
     }
 
@@ -135,6 +166,10 @@ class StoreProductRequest extends FormRequest
             if (is_string($this->input($field)) && trim($this->input($field)) === '') {
                 $this->merge([$field => null]);
             }
+        }
+
+        if ($this->has('related_product_ids') && $this->input('related_product_ids') === null) {
+            $this->merge(['related_product_ids' => []]);
         }
     }
 }

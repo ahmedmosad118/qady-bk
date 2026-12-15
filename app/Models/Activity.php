@@ -147,10 +147,24 @@ class Activity extends BaseActivity
 
     public function getLinkAttribute(): ?string
     {
-        $data = $this->activityData[(string) ($this->attributes['log_name'] ?? '')] ?? null;
+        $logName = (string) ($this->attributes['log_name'] ?? '');
+        $data = $this->activityData[$logName] ?? null;
 
         if ($this->event_key === 'deleted' || $data === null || empty($data['link'])) {
             return null;
+        }
+
+        if ($logName === 'setting') {
+            $settingType = $this->resolveSettingTypeKey();
+            if ($settingType === 'store_sections') {
+                return '/store-management?tab=sections';
+            }
+            if ($settingType === 'store_status') {
+                return '/store-management?tab=status';
+            }
+            if ($settingType === 'accounting') {
+                return '/accounting/settings';
+            }
         }
 
         if (! $data['append_id']) {
@@ -166,8 +180,20 @@ class Activity extends BaseActivity
 
     public function getSubjectNameAttribute(): string
     {
+        $logName = (string) ($this->attributes['log_name'] ?? '');
+        if ($logName === 'setting') {
+            $settingType = $this->resolveSettingTypeKey();
+            if ($settingType !== '') {
+                $transKey = "activities.setting_types.{$settingType}";
+
+                return Lang::has($transKey)
+                    ? (string) __($transKey)
+                    : Str::headline(str_replace('_', ' ', $settingType));
+            }
+        }
+
         $properties = $this->getNormalizedProperties();
-        $data = $this->activityData[(string) ($this->attributes['log_name'] ?? '')] ?? null;
+        $data = $this->activityData[$logName] ?? null;
         $mainField = $data['main_field'] ?? null;
 
         $fields = array_values(array_unique(array_filter(array_merge(
@@ -235,11 +261,18 @@ class Activity extends BaseActivity
                 $newVal = $newVal->value;
             }
 
-            if ($oldVal === $newVal || ((string) $oldVal === (string) $newVal && is_bool($oldVal) === is_bool($newVal))) {
+            if (
+                is_array($oldVal)
+                || is_array($newVal)
+                || is_object($oldVal)
+                || is_object($newVal)
+                || $this->isJsonString($oldVal)
+                || $this->isJsonString($newVal)
+            ) {
                 continue;
             }
 
-            if (is_array($oldVal) || is_array($newVal) || $this->isJsonString($oldVal) || $this->isJsonString($newVal)) {
+            if ($oldVal === $newVal || ((string) $oldVal === (string) $newVal && is_bool($oldVal) === is_bool($newVal))) {
                 continue;
             }
 
@@ -342,6 +375,27 @@ class Activity extends BaseActivity
         }
 
         return $query->find($subjectId);
+    }
+
+    protected function resolveSettingTypeKey(): string
+    {
+        $properties = $this->getNormalizedProperties();
+        foreach (['attributes', 'old'] as $bucket) {
+            $val = $properties[$bucket]['type'] ?? null;
+            if (is_string($val) && trim($val) !== '') {
+                return trim($val);
+            }
+        }
+
+        $subject = $this->resolveSubjectModel();
+        if ($subject instanceof Model) {
+            $val = $subject->getAttribute('type');
+            if (is_string($val) && trim($val) !== '') {
+                return trim($val);
+            }
+        }
+
+        return '';
     }
 
     protected function formatScalarValue(mixed $value): string

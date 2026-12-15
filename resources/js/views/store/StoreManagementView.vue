@@ -723,10 +723,12 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Eye, LayoutGrid, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2 } from 'lucide-vue-next';
 import api from '../../services/api';
+import { useStoreNotificationsStore } from '../../stores/storeNotifications';
 import { formatDate } from '../../utils/date';
 import PageHeader from '../../components/ui/PageHeader.vue';
 import AppModal from '../../components/ui/AppModal.vue';
@@ -737,7 +739,14 @@ import alert from '../../services/alert';
 
 const { t } = useI18n();
 
-const activeTab = ref('governorates');
+const route = useRoute();
+const storeNotifications = useStoreNotificationsStore();
+
+const validTabs = ['governorates', 'coupons', 'orders', 'status', 'sections'];
+const initialTab = validTabs.includes(String(route.query.tab || ''))
+  ? String(route.query.tab)
+  : 'governorates';
+const activeTab = ref(initialTab);
 const tabs = [
   { key: 'governorates', label: 'storeManagement.governoratesTab', icon: MapPin },
   { key: 'coupons', label: 'storeManagement.couponsTab', icon: TicketPercent },
@@ -867,7 +876,10 @@ const saveOrderStatus = async () => {
     });
     alert.success({ title: t('common.successSave') });
     orderModal.open = false;
-    await loadOrders(orderMeta.current_page);
+    await Promise.all([
+      loadOrders(orderMeta.current_page),
+      storeNotifications.fetchPendingOrders(),
+    ]);
   } catch {
     alert.error({ title: t('common.errorTitle') });
   } finally {
@@ -1040,7 +1052,25 @@ const saveStoreStatus = async () => {
   }
 };
 
+watch(
+  () => [route.query.tab, route.query.status],
+  ([tab, status]) => {
+    if (tab && validTabs.includes(String(tab))) {
+      activeTab.value = String(tab);
+    }
+    if (tab === 'orders') {
+      if (typeof status === 'string') {
+        orderFilters.status = status;
+      }
+      loadOrders(1);
+    }
+  }
+);
+
 onMounted(() => {
+  if (typeof route.query.status === 'string' && route.query.tab === 'orders') {
+    orderFilters.status = route.query.status;
+  }
   loadGovernorates(1);
   loadCoupons(1);
   loadOrders(1);

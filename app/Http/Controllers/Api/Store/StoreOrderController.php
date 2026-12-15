@@ -259,6 +259,36 @@ class StoreOrderController extends Controller
     }
 
     /**
+     * Admin ERP: lightweight summary of pending storefront orders awaiting action.
+     */
+    public function pendingSummary(): JsonResponse
+    {
+        $pendingCount = StoreOrder::query()
+            ->where('status', 'pending')
+            ->count();
+
+        $orders = StoreOrder::query()
+            ->where('status', 'pending')
+            ->latest('id')
+            ->limit(8)
+            ->get(['id', 'order_number', 'customer_name', 'total', 'created_at']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'pending_count' => $pendingCount,
+                'orders' => $orders->map(fn (StoreOrder $order): array => [
+                    'id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'customer_name' => $order->customer_name,
+                    'total' => (float) $order->total,
+                    'created_at' => $order->created_at?->toISOString(),
+                ])->values(),
+            ],
+        ]);
+    }
+
+    /**
      * Admin ERP: show a single storefront order.
      */
     public function show(StoreOrder $storeOrder): JsonResponse

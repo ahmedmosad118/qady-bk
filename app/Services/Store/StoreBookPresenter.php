@@ -40,7 +40,7 @@ class StoreBookPresenter
             'isbn' => $product->barcode ?: '',
             'price' => (float) ($product->discount_price ?? $product->selling_price),
             'oldPrice' => $product->discount_price !== null ? (float) $product->selling_price : null,
-            'cover_image' => $product->cover_image,
+            'cover_image' => $product->cover_image_url ?: $product->cover_image,
             'category_id' => $product->category_id,
             'category' => $cat?->name ?? 'إصدارات عامة',
             'parent_category_id' => $parent?->id ?? $cat?->id,
@@ -52,6 +52,9 @@ class StoreBookPresenter
             'description' => $product->description
                 ?: ($product->edition ? "{$product->name} — {$product->edition}" : $product->name),
             'toc' => $this->tableOfContentsLines($product->table_of_contents),
+            'table_of_contents_url' => $product->table_of_contents_url,
+            'table_of_contents_mime' => $product->table_of_contents_mime,
+            'table_of_contents_name' => $product->table_of_contents_name,
         ];
     }
 

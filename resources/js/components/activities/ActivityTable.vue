@@ -30,7 +30,7 @@
             class="transition-colors hover:bg-[var(--bg)]/50"
           >
             <!-- Activity & Subject Link -->
-            <td class="px-5 py-3.5 align-top">
+            <td class="min-w-[220px] px-5 py-3.5 align-top">
               <div class="flex flex-wrap items-center gap-2">
                 <span
                   class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold"
@@ -40,8 +40,8 @@
                   <span>{{ item.event }}</span>
                 </span>
 
-                <span class="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
-                  <component :is="moduleIcon(item.icon)" class="h-4 w-4 text-[var(--crimson)]" aria-hidden="true" />
+                <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--crimson-soft)]/70">
+                  <component :is="moduleIcon(item.icon)" class="h-3.5 w-3.5 text-[var(--crimson)]" aria-hidden="true" />
                 </span>
 
                 <router-link
@@ -50,39 +50,61 @@
                   class="font-bold text-[var(--text)] transition-colors hover:text-[var(--crimson)]"
                 >
                   {{ item.module_label }}
-                  <span v-if="item.subject_name" class="font-semibold text-[var(--muted)]">
-                    ({{ item.subject_name }})
+                  <span v-if="item.subject_name" class="font-medium text-[var(--muted)]">
+                    · {{ item.subject_name }}
                   </span>
                 </router-link>
                 <span v-else class="font-bold text-[var(--text)]">
                   {{ item.module_label }}
-                  <span v-if="item.subject_name" class="font-semibold text-[var(--muted)]">
-                    ({{ item.subject_name }})
+                  <span v-if="item.subject_name" class="font-medium text-[var(--muted)]">
+                    · {{ item.subject_name }}
                   </span>
                 </span>
               </div>
             </td>
 
             <!-- Row Changes Diff -->
-            <td class="px-5 py-3.5 align-top">
-              <div v-if="item.row_changes?.length" class="flex flex-col items-start gap-1.5">
+            <td class="min-w-[260px] max-w-[440px] px-5 py-3.5 align-top">
+              <div v-if="item.row_changes?.length" class="space-y-1.5">
                 <div
-                  v-for="change in item.row_changes"
+                  v-for="change in visibleChanges(item)"
                   :key="`${item.id}-${change.key}`"
-                  class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs text-[var(--text)]"
+                  class="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-xs"
                 >
-                  <ArrowLeftRight class="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-                  <strong class="font-extrabold">{{ change.label }}:</strong>
-                  <span>{{ formatChangeSummary(item.id, change) }}</span>
+                  <span class="font-bold text-[var(--text)]">{{ change.label }}:</span>
+                  <span class="max-w-[140px] truncate rounded bg-[var(--card)] px-1.5 py-0.5 text-[11px] text-[var(--muted)] line-through decoration-rose-400/60" :title="change.old">
+                    {{ formatValuePreview(item.id, change.key, change.old) }}
+                  </span>
+                  <component
+                    :is="locale === 'ar' ? ArrowLeft : ArrowRight"
+                    class="h-3 w-3 shrink-0 text-[var(--muted)]"
+                    aria-hidden="true"
+                  />
+                  <span class="max-w-[160px] truncate rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300" :title="change.new">
+                    {{ formatValuePreview(item.id, change.key, change.new) }}
+                  </span>
                   <button
-                    v-if="isLongChange(change)"
+                    v-if="isLongValue(change)"
                     type="button"
-                    class="text-[11px] font-bold text-[var(--crimson)] underline underline-offset-2 cursor-pointer"
+                    class="text-[11px] font-bold text-[var(--crimson)] hover:underline cursor-pointer"
                     @click="toggleExpand(item.id, change.key)"
                   >
                     {{ isExpanded(item.id, change.key) ? $t('activities.showLess') : $t('activities.showMore') }}
                   </button>
                 </div>
+
+                <button
+                  v-if="item.row_changes.length > 2"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-bold text-[var(--crimson)] transition-colors hover:border-[var(--crimson)]/40 hover:bg-[var(--crimson-soft)]/50 cursor-pointer"
+                  @click="toggleRowChanges(item.id)"
+                >
+                  {{
+                    isRowExpanded(item.id)
+                      ? $t('activities.hideChanges')
+                      : $t('activities.moreChanges', { count: item.row_changes.length - 2 })
+                  }}
+                </button>
               </div>
               <span v-else class="text-xs text-[var(--muted)]">—</span>
             </td>
@@ -161,15 +183,37 @@
           </span>
         </div>
 
-        <div v-if="item.row_changes?.length" class="space-y-1">
+        <div v-if="item.row_changes?.length" class="space-y-1.5">
           <div
-            v-for="change in item.row_changes"
+            v-for="change in visibleChanges(item)"
             :key="`m-${item.id}-${change.key}`"
-            class="rounded-lg border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs text-[var(--text)]"
+            class="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-xs"
           >
-            <strong>{{ change.label }}:</strong>
-            {{ formatChangeSummary(item.id, change) }}
+            <strong class="font-bold text-[var(--text)]">{{ change.label }}:</strong>
+            <span class="rounded bg-[var(--card)] px-1.5 py-0.5 text-[11px] text-[var(--muted)] line-through decoration-rose-400/60">
+              {{ formatValuePreview(item.id, change.key, change.old) }}
+            </span>
+            <component
+              :is="locale === 'ar' ? ArrowLeft : ArrowRight"
+              class="h-3 w-3 shrink-0 text-[var(--muted)]"
+              aria-hidden="true"
+            />
+            <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+              {{ formatValuePreview(item.id, change.key, change.new) }}
+            </span>
           </div>
+          <button
+            v-if="item.row_changes.length > 2"
+            type="button"
+            class="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-bold text-[var(--crimson)] cursor-pointer"
+            @click="toggleRowChanges(item.id)"
+          >
+            {{
+              isRowExpanded(item.id)
+                ? $t('activities.hideChanges')
+                : $t('activities.moreChanges', { count: item.row_changes.length - 2 })
+            }}
+          </button>
         </div>
 
         <div class="flex items-center justify-between gap-2 pt-1 text-xs text-[var(--muted)]">
@@ -208,7 +252,9 @@ import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
+  ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
   BookMarked,
   BookOpen,
   Bot,
@@ -259,8 +305,9 @@ defineProps({
 
 defineEmits(['delete']);
 
-const { locale, t } = useI18n();
+const { locale } = useI18n();
 const expandedKeys = ref(new Set());
+const expandedRowIds = ref(new Set());
 
 const ICON_MAP = {
   users: Users,
@@ -312,12 +359,30 @@ function eventBadgeClass(eventKey) {
   return 'bg-[var(--bg)] text-[var(--muted)]';
 }
 
-function buildDiffText(change) {
-  return `${t('activities.fromLabel')} ( ${change.old} ) ${t('activities.toLabel')} ( ${change.new} )`;
+function isRowExpanded(activityId) {
+  return expandedRowIds.value.has(activityId);
 }
 
-function isLongChange(change) {
-  return buildDiffText(change).trim().split(/\s+/).length > 14;
+function toggleRowChanges(activityId) {
+  const next = new Set(expandedRowIds.value);
+  if (next.has(activityId)) {
+    next.delete(activityId);
+  } else {
+    next.add(activityId);
+  }
+  expandedRowIds.value = next;
+}
+
+function visibleChanges(item) {
+  const list = Array.isArray(item?.row_changes) ? item.row_changes : [];
+  if (isRowExpanded(item.id) || list.length <= 2) {
+    return list;
+  }
+  return list.slice(0, 2);
+}
+
+function isLongValue(change) {
+  return String(change.old || '').length > 26 || String(change.new || '').length > 26;
 }
 
 function isExpanded(activityId, key) {
@@ -335,15 +400,11 @@ function toggleExpand(activityId, key) {
   expandedKeys.value = next;
 }
 
-function formatChangeSummary(activityId, change) {
-  const full = buildDiffText(change);
-  if (isExpanded(activityId, change.key)) {
-    return full;
+function formatValuePreview(activityId, key, val) {
+  const str = String(val ?? '');
+  if (isExpanded(activityId, key) || str.length <= 26) {
+    return str;
   }
-  const words = full.trim().split(/\s+/);
-  if (words.length <= 14) {
-    return full;
-  }
-  return `${words.slice(0, 14).join(' ')}…`;
+  return `${str.slice(0, 26)}…`;
 }
 </script>

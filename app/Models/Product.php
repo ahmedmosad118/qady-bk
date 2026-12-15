@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Models\Concerns\LogsModelActivity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +14,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Image\Enums\Fit;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 #[Fillable([
     'category_id', 'name', 'barcode', 'author', 'publisher',
@@ -20,9 +26,143 @@ use Spatie\Activitylog\LogOptions;
     'table_of_contents', 'description',
     'purchase_price', 'selling_price', 'discount_price', 'is_active', 'show_in_shop',
 ])]
-class Product extends Model
+#[Hidden(['media'])]
+class Product extends Model implements HasMedia
 {
-    use HasFactory, LogsModelActivity, SoftDeletes;
+    use HasFactory, InteractsWithMedia, LogsModelActivity, SoftDeletes;
+
+    /**
+     * Media collection holding the product's cover image.
+     */
+    public const string COVER_IMAGE_COLLECTION = 'cover_image';
+
+    /**
+     * Media collection holding the product's table of contents (PDF or image).
+     */
+    public const string TABLE_OF_CONTENTS_COLLECTION = 'table_of_contents';
+
+    /**
+     * WebP conversion served to the admin panel and the storefront.
+     */
+    public const string WEBP_CONVERSION = 'webp';
+
+    /**
+     * Mime types accepted for the cover image.
+     *
+     * @var list<string>
+     */
+    public const array IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+    /**
+     * Mime types accepted for the table of contents file (PDF or image).
+     *
+     * @var list<string>
+     */
+    public const array TABLE_OF_CONTENTS_MIME_TYPES = [
+        'application/pdf',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+    ];
+
+    /**
+     * Media accessor attributes appended when serializing product details or listings.
+     *
+     * @var list<string>
+     */
+    public const array MEDIA_APPENDS = [
+        'cover_image_url',
+        'table_of_contents_url',
+        'table_of_contents_mime',
+        'table_of_contents_name',
+    ];
+
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection(self::COVER_IMAGE_COLLECTION)
+            ->singleFile()
+            ->acceptsMimeTypes(self::IMAGE_MIME_TYPES);
+
+        $this->addMediaCollection(self::TABLE_OF_CONTENTS_COLLECTION)
+            ->singleFile()
+            ->acceptsMimeTypes(self::TABLE_OF_CONTENTS_MIME_TYPES);
+    }
+
+    /**
+     * Generate synchronous WebP conversions for uploaded images (skipping PDFs).
+     */
+    public function registerMediaConversions(?Media $media = null): void
+    {
+        if ($media !== null && ! str_starts_with($media->mime_type, 'image/')) {
+            return;
+        }
+
+        $this->addMediaConversion(self::WEBP_CONVERSION)
+            ->format('webp')
+            ->quality(80)
+            ->fit(Fit::Max, 1200, 1200)
+            ->performOnCollections(self::COVER_IMAGE_COLLECTION, self::TABLE_OF_CONTENTS_COLLECTION)
+            ->nonQueued();
+    }
+
+    /**
+     * Public URL of the cover image in WebP (falls back to the original if the conversion is missing).
+     */
+    protected function coverImageUrl(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $media = $this->getFirstMedia(self::COVER_IMAGE_COLLECTION);
+
+            if ($media === null) {
+                return null;
+            }
+
+            return $media->hasGeneratedConversion(self::WEBP_CONVERSION)
+                ? $media->getUrl(self::WEBP_CONVERSION)
+                : $media->getUrl();
+        });
+    }
+
+    /**
+     * Public URL of the table of contents file (WebP for images, original URL for PDFs).
+     */
+    protected function tableOfContentsUrl(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $media = $this->getFirstMedia(self::TABLE_OF_CONTENTS_COLLECTION);
+
+            if ($media === null) {
+                return null;
+            }
+
+            if ($media->mime_type !== 'application/pdf' && $media->hasGeneratedConversion(self::WEBP_CONVERSION)) {
+                return $media->getUrl(self::WEBP_CONVERSION);
+            }
+
+            return $media->getUrl();
+        });
+    }
+
+    /**
+     * MIME type of the uploaded table of contents file, if any.
+     */
+    protected function tableOfContentsMime(): Attribute
+    {
+        return Attribute::get(
+            fn (): ?string => $this->getFirstMedia(self::TABLE_OF_CONTENTS_COLLECTION)?->mime_type
+        );
+    }
+
+    /**
+     * Original filename of the uploaded table of contents file, if any.
+     */
+    protected function tableOfContentsName(): Attribute
+    {
+        return Attribute::get(
+            fn (): ?string => $this->getFirstMedia(self::TABLE_OF_CONTENTS_COLLECTION)?->file_name
+        );
+    }
 
     public function getActivitylogOptions(): LogOptions
     {

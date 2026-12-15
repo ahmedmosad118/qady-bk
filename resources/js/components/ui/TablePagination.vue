@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="totalItems > 0"
-    class="flex flex-col items-center justify-between gap-4 border-t border-[var(--border)] px-4 py-3.5 text-xs text-[var(--muted)] sm:flex-row sm:px-6"
+    class="flex flex-col items-center justify-between gap-4 border-t border-[var(--border)] px-4 py-3.5 text-xs text-[var(--muted)] sm:flex-row sm:px-6 print:hidden"
   >
     <div class="flex flex-wrap items-center gap-3">
       <span>
@@ -9,18 +9,20 @@
         ({{ $t('common.page') }} {{ currentPage }} {{ $t('common.of') }} {{ lastPage }})
       </span>
 
-      <label v-if="showPerPage" class="inline-flex items-center gap-2">
+      <div v-if="showPerPage" class="inline-flex items-center gap-2">
         <span class="font-semibold">{{ $t('common.perPage') }}</span>
-        <select
-          :value="activePerPage"
-          class="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-xs font-bold text-[var(--text)] outline-none focus:border-[var(--crimson)]"
-          @change="onPerPageChange($event)"
-        >
-          <option v-for="size in pageSizes" :key="size" :value="size">
-            {{ size }}
-          </option>
-        </select>
-      </label>
+        <div class="w-[74px]">
+          <SearchableSelect
+            :model-value="activePerPage"
+            :options="pageSizeOptions"
+            size="sm"
+            :clearable="false"
+            :show-search-always="false"
+            :min-dropdown-width="88"
+            @update:modelValue="onPerPageChange"
+          />
+        </div>
+      </div>
     </div>
 
     <div v-if="lastPage > 1" class="flex items-center gap-1.5">
@@ -46,6 +48,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import SearchableSelect from '../common/SearchableSelect.vue';
 
 const props = defineProps({
   meta: {
@@ -97,8 +100,19 @@ const rangeTo = computed(() => {
   return Math.min(totalItems.value, rangeFrom.value + props.itemsCount - 1);
 });
 
-function onPerPageChange(event) {
-  const nextSize = Number(event.target.value);
+const pageSizeOptions = computed(() => {
+  const sizes = new Set(props.pageSizes.map((s) => Number(s)));
+  if (activePerPage.value > 0) {
+    sizes.add(activePerPage.value);
+  }
+  return Array.from(sizes)
+    .sort((a, b) => a - b)
+    .map((size) => ({ value: size, label: String(size) }));
+});
+
+function onPerPageChange(value) {
+  const nextSize = Number(value);
+  if (!nextSize || nextSize === activePerPage.value) return;
   emit('update:perPage', nextSize);
   emit('change-per-page', nextSize);
 }
