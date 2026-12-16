@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import BookQuickViewModal from '@/components/BookQuickViewModal.vue'
 import CartDrawer from '@/components/CartDrawer.vue'
 import CheckoutModal from '@/components/CheckoutModal.vue'
 import ToastNotification from '@/components/ToastNotification.vue'
 import { apiRequest } from '@/services/apiClient'
 import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 import { useCatalogStore } from '@/stores/catalog'
 import { useSectionsStore } from '@/stores/sections'
 import { useUiStore } from '@/stores/ui'
@@ -13,6 +14,7 @@ import ComingSoonView from '@/views/ComingSoonView.vue'
 
 const ui = useUiStore()
 const catalog = useCatalogStore()
+const cart = useCartStore()
 const auth = useAuthStore()
 const sectionsStore = useSectionsStore()
 
@@ -23,7 +25,20 @@ const storeStatus = reactive({
 })
 
 const isBlockedMode = computed(
-  () => storeStatus.mode === 'coming_soon' || storeStatus.mode === 'maintenance'
+  () => storeStatus.mode === 'coming_soon' || storeStatus.mode === 'maintenance',
+)
+
+watch(
+  () => sectionsStore.homeSections,
+  (list) => {
+    if (!Array.isArray(list)) return
+    for (const section of list) {
+      if (Array.isArray(section?.products) && section.products.length > 0) {
+        catalog.registerBooks(section.products)
+      }
+    }
+  },
+  { immediate: true },
 )
 
 onMounted(async () => {
@@ -44,7 +59,8 @@ onMounted(async () => {
 
   if (!isBlockedMode.value) {
     auth.initializeSession()
-    catalog.fetchBooks()
+    catalog.initCatalog()
+    cart.hydrateCartItems()
     sectionsStore.fetchSections()
     sectionsStore.fetchHomeSections()
   }

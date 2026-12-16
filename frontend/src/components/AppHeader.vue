@@ -22,8 +22,9 @@ import {
   PhUserCircle,
   PhX,
 } from '@phosphor-icons/vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { bookService } from '@/services/bookService'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useCatalogStore } from '@/stores/catalog'
@@ -61,48 +62,121 @@ const logoSrc = `${import.meta.env.BASE_URL}logo.png`
 const mobileOpen = ref(false)
 const catsMenuOpen = ref(false)
 const catFilter = ref('')
+const searchedCategories = ref([])
+const catsSearching = ref(false)
 const userMenuOpen = ref(false)
 const searchOpen = ref(false)
 const searchInput = ref('')
+const searchSuggestions = ref([])
+const searchLoading = ref(false)
 
 const catsMenuRef = ref(null)
 const userMenuRef = ref(null)
 const searchBoxRef = ref(null)
 
-const navCategories = computed(() =>
-  catalog.categories.filter((c) => c !== 'الكل' && c !== 'المحفوظة'),
+let searchDebounceTimer = null
+let searchAbortController = null
+let catDebounceTimer = null
+let catAbortController = null
+
+const isAllBooksRoute = computed(
+  () => route.name === 'category' && !route.params.id && !route.query.cat,
 )
 
-const filteredNavCategories = computed(() => {
-  const q = sanitizeText(catFilter.value, 60).trim().toLowerCase()
-  if (!q) return navCategories.value
-  return navCategories.value.filter((c) => c.toLowerCase().includes(q))
-})
+const totalCategoriesBadge = computed(
+  () => catalog.totalCategoriesCount || catalog.parentCategories.length,
+)
 
-const searchSuggestions = computed(() => {
-  const q = sanitizeText(searchInput.value, 100).toLowerCase()
-  if (q.length < 2) return []
-  return catalog.books
-    .filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) ||
-        b.author.toLowerCase().includes(q) ||
-        (b.publisher && b.publisher.toLowerCase().includes(q)) ||
-        (b.isbn && b.isbn.toLowerCase().includes(q)),
-    )
-    .slice(0, 5)
+const totalBooksBadge = computed(
+  () => catalog.totalBooksCount || catalog.books.length,
+)
+
+const showCatFilterInput = computed(
+  () => totalCategoriesBadge.value > 8 || catalog.categoriesMeta.has_more,
+)
+
+const isSearchingCategories = computed(() => sanitizeText(catFilter.value, 60).trim().length > 0)
+
+const displayedNavCategories = computed(() =>
+  isSearchingCategories.value ? searchedCategories.value : catalog.parentCategories,
+)
+
+watch(catFilter, (raw) => {
+  if (catDebounceTimer) clearTimeout(catDebounceTimer)
+  if (catAbortController) catAbortController.abort()
+
+  const q = sanitizeText(raw, 60).trim()
+  if (!q) {
+    searchedCategories.value = []
+    catsSearching.value = false
+    return
+  }
+
+  catsSearching.value = true
+  catDebounceTimer = setTimeout(async () => {
+    catAbortController = new AbortController()
+    try {
+      const res = await bookService.listCategoriesPage({
+        page: 1,
+        perPage: 24,
+        search: q,
+        signal: catAbortController.signal,
+      })
+      searchedCategories.value = res.items || []
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        searchedCategories.value = []
+      }
+    } finally {
+      catsSearching.value = false
+    }
+  }, 250)
 })
 
 const showSuggestions = computed(
   () => searchOpen.value && sanitizeText(searchInput.value, 100).length >= 2,
 )
 
+watch(searchInput, (raw) => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  if (searchAbortController) searchAbortController.abort()
+
+  const q = sanitizeText(raw, 100)
+  if (q.length < 2) {
+    searchSuggestions.value = []
+    searchLoading.value = false
+    return
+  }
+
+  searchLoading.value = true
+  searchDebounceTimer = setTimeout(async () => {
+    searchAbortController = new AbortController()
+    try {
+      const res = await bookService.listBooksPage({
+        page: 1,
+        perPage: 5,
+        search: q,
+        signal: searchAbortController.signal,
+      })
+      const items = res.items || []
+      catalog.registerBooks(items)
+      searchSuggestions.value = items
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        searchSuggestions.value = []
+      }
+    } finally {
+      searchLoading.value = false
+    }
+  }, 300)
+})
+
 function submitHeaderSearch() {
   const q = sanitizeText(searchInput.value, 100)
   searchOpen.value = false
   router.push({
     name: 'category',
-    query: { cat: 'الكل', ...(q ? { q } : {}) },
+    query: { ...(q ? { q } : {}) },
   })
 }
 
@@ -139,6 +213,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  if (searchAbortController) searchAbortController.abort()
+  if (catDebounceTimer) clearTimeout(catDebounceTimer)
+  if (catAbortController) catAbortController.abort()
   document.removeEventListener('click', handleClickOutside)
   document.removeEventListener('keydown', handleEscape)
 })
@@ -248,7 +326,7 @@ async function handleLogout() {
               type="button"
               :aria-expanded="catsMenuOpen"
               class="cursor-pointer inline-flex items-center gap-1 text-sm font-semibold transition-colors hover:text-[#9E1B32]"
-              :class="route.name === 'category' ? 'text-[#9E1B32]' : ''"
+              :class="route.name === 'category' && !isAllBooksRoute ? 'text-[#9E1B32]' : ''"
               @click="catsMenuOpen = !catsMenuOpen; if (!catsMenuOpen) catFilter = ''"
             >
               <span>الأقسام القانونية</span>
@@ -269,12 +347,12 @@ async function handleLogout() {
                 <div class="flex items-center gap-2">
                   <span class="text-xs font-bold">الأقسام القانونية</span>
                   <span class="rounded-full bg-[#9E1B32]/10 px-2 py-0.5 text-[11px] font-bold text-[#9E1B32]">
-                    {{ navCategories.length }}
+                    {{ totalCategoriesBadge }}
                   </span>
                 </div>
 
                 <div class="flex items-center gap-2">
-                  <div v-if="navCategories.length > 8" class="relative">
+                  <div v-if="showCatFilterInput" class="relative">
                     <PhMagnifyingGlass class="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-xs" style="color: var(--muted);" aria-hidden="true" />
                     <input
                       v-model="catFilter"
@@ -291,25 +369,51 @@ async function handleLogout() {
                     @click="catsMenuOpen = false; catFilter = ''"
                   >
                     <PhBookOpenText class="text-sm" aria-hidden="true" />
-                    <span>جميع الإصدارات ({{ catalog.books.length }})</span>
+                    <span>جميع الإصدارات ({{ totalBooksBadge }})</span>
                   </RouterLink>
                 </div>
               </div>
 
               <!-- Multi-Column Categories Grid -->
               <div class="max-h-[min(62vh,400px)] overflow-y-auto p-3">
-                <div v-if="filteredNavCategories.length > 0" class="grid grid-cols-2 gap-1.5 md:grid-cols-3">
-                  <RouterLink
-                    v-for="cat in filteredNavCategories"
-                    :key="cat"
-                    :to="catalog.categoryRoute(cat)"
-                    class="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors hover:bg-[#9E1B32]/10 hover:text-[#9E1B32]"
-                    :class="route.query.cat === cat ? 'bg-[#9E1B32]/10 text-[#9E1B32]' : ''"
-                    @click="catsMenuOpen = false; catFilter = ''"
+                <p v-if="catsSearching" class="py-6 text-center text-xs font-semibold" style="color: var(--muted);">
+                  جارٍ البحث في الأقسام...
+                </p>
+
+                <template v-else-if="displayedNavCategories.length > 0">
+                  <div class="grid grid-cols-2 gap-1.5 md:grid-cols-3">
+                    <RouterLink
+                      v-for="cat in displayedNavCategories"
+                      :key="cat.id"
+                      :to="catalog.categoryRoute(cat.id)"
+                      class="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors hover:bg-[#9E1B32]/10 hover:text-[#9E1B32]"
+                      :class="String(route.params.id) === String(cat.id) ? 'bg-[#9E1B32]/10 text-[#9E1B32]' : ''"
+                      @click="catsMenuOpen = false; catFilter = ''"
+                    >
+                      <span class="truncate">{{ cat.name }}</span>
+                      <span v-if="cat.books_count != null" class="shrink-0 text-[10px] opacity-65">
+                        {{ cat.books_count }}
+                      </span>
+                    </RouterLink>
+                  </div>
+
+                  <div
+                    v-if="!isSearchingCategories && catalog.categoriesMeta.has_more"
+                    class="mt-3 border-t pt-2.5 text-center"
+                    style="border-color: var(--rule);"
                   >
-                    <span class="truncate">{{ cat }}</span>
-                  </RouterLink>
-                </div>
+                    <button
+                      type="button"
+                      :disabled="catalog.categoriesLoading"
+                      class="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border px-4 py-1.5 text-xs font-bold transition-colors hover:border-[#9E1B32] hover:text-[#9E1B32] disabled:opacity-50"
+                      style="border-color: var(--rule-strong); background-color: var(--paper);"
+                      @click="catalog.loadMoreCategories()"
+                    >
+                      {{ catalog.categoriesLoading ? 'جارٍ التحميل...' : 'تحميل المزيد من الأقسام' }}
+                    </button>
+                  </div>
+                </template>
+
                 <p v-else class="py-6 text-center text-xs" style="color: var(--muted);">
                   لا توجد أقسام مطابقة للبحث
                 </p>
@@ -318,14 +422,15 @@ async function handleLogout() {
           </div>
 
           <RouterLink
-            to="/#catalog"
+            :to="catalog.categoryRoute('الكل')"
             class="text-sm font-semibold transition-colors hover:text-[#9E1B32]"
+            :class="isAllBooksRoute ? 'text-[#9E1B32]' : ''"
           >
             الإصدارات
           </RouterLink>
 
           <RouterLink
-            to="/#about"
+            :to="{ path: '/', hash: '#about' }"
             class="text-sm font-semibold transition-colors hover:text-[#9E1B32]"
           >
             عن المكتبة
@@ -373,7 +478,10 @@ async function handleLogout() {
               </form>
 
               <div v-if="showSuggestions">
-                <div v-if="searchSuggestions.length > 0" class="divide-y" style="border-color: var(--rule);">
+                <div v-if="searchLoading" class="px-4 py-3 text-center text-xs" style="color: var(--muted);">
+                  جارٍ البحث...
+                </div>
+                <div v-else-if="searchSuggestions.length > 0" class="divide-y" style="border-color: var(--rule);">
                   <button
                     v-for="book in searchSuggestions"
                     :key="book.id"
@@ -570,15 +678,33 @@ async function handleLogout() {
               الرئيسية
             </RouterLink>
             <RouterLink
-              v-for="cat in navCategories"
-              :key="cat"
-              :to="{ name: 'category', query: { cat } }"
-              class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10"
+              :to="catalog.categoryRoute('الكل')"
+              class="rounded-xl px-3 py-2 text-sm font-bold text-[#9E1B32] hover:bg-[#9E1B32]/10"
               @click="mobileOpen = false"
             >
-              {{ cat }}
+              جميع الإصدارات ({{ totalBooksBadge }})
             </RouterLink>
-            <RouterLink to="/#about" class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+            <RouterLink
+              v-for="cat in catalog.parentCategories"
+              :key="cat.id"
+              :to="catalog.categoryRoute(cat.id)"
+              class="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10"
+              @click="mobileOpen = false"
+            >
+              <span class="truncate">{{ cat.name }}</span>
+              <span class="text-xs opacity-65">{{ cat.books_count }}</span>
+            </RouterLink>
+            <button
+              v-if="catalog.categoriesMeta.has_more"
+              type="button"
+              :disabled="catalog.categoriesLoading"
+              class="cursor-pointer rounded-xl border px-3 py-2 text-center text-xs font-bold hover:border-[#9E1B32] hover:text-[#9E1B32]"
+              style="border-color: var(--rule-strong);"
+              @click="catalog.loadMoreCategories()"
+            >
+              {{ catalog.categoriesLoading ? 'جارٍ التحميل...' : 'المزيد من الأقسام' }}
+            </button>
+            <RouterLink :to="{ path: '/', hash: '#about' }" class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
               عن المكتبة وفروعنا
             </RouterLink>
 

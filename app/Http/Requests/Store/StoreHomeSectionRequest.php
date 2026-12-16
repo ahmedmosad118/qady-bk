@@ -35,6 +35,7 @@ class StoreHomeSectionRequest extends FormRequest
             'section_type' => ['required', 'string', Rule::in(StoreHomeSectionType::values())],
             'title' => ['required', 'string', 'max:255'],
             'subtitle' => ['nullable', 'string', 'max:500'],
+            'body' => ['nullable', 'string', 'max:5000'],
             'headline' => ['nullable', 'string', 'max:255'],
             'cta_label' => ['nullable', 'string', 'max:100'],
             'media_type' => ['sometimes', 'string', Rule::in(StoreHomeSectionMediaType::values())],
@@ -43,8 +44,11 @@ class StoreHomeSectionRequest extends FormRequest
                 'nullable',
                 'integer',
                 Rule::requiredIf(
-                    fn (): bool => $this->input('section_type') === StoreHomeSectionType::PromoBanner->value
-                        && $this->input('link_source') === StoreHomeSectionLinkSource::Category->value
+                    fn (): bool => in_array(
+                        $this->input('section_type'),
+                        [StoreHomeSectionType::PromoBanner->value, StoreHomeSectionType::AboutLibrary->value],
+                        true
+                    ) && $this->input('link_source') === StoreHomeSectionLinkSource::Category->value
                 ),
                 Rule::exists(ProductCategory::class, 'id'),
             ],
@@ -53,8 +57,11 @@ class StoreHomeSectionRequest extends FormRequest
                 'string',
                 'max:500',
                 Rule::requiredIf(
-                    fn (): bool => $this->input('section_type') === StoreHomeSectionType::PromoBanner->value
-                        && $this->input('link_source') === StoreHomeSectionLinkSource::CustomUrl->value
+                    fn (): bool => in_array(
+                        $this->input('section_type'),
+                        [StoreHomeSectionType::PromoBanner->value, StoreHomeSectionType::AboutLibrary->value],
+                        true
+                    ) && $this->input('link_source') === StoreHomeSectionLinkSource::CustomUrl->value
                 ),
             ],
             'collection_source' => ['sometimes', 'string', Rule::in(StoreHomeSectionCollectionSource::values())],

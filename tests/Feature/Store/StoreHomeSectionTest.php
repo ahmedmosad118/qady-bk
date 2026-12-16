@@ -250,4 +250,52 @@ class StoreHomeSectionTest extends TestCase
 
         $this->assertNotContains($hiddenBook->id, collect($res->json('data.1.products'))->pluck('id')->all());
     }
+
+    public function test_about_library_section_supports_body_and_optional_image(): void
+    {
+        Storage::fake('public');
+        $this->actingAsUserWithPermissions(['governorates.view', 'governorates.update']);
+
+        $createRes = $this->post('/api/store/settings/home-sections', [
+            'section_type' => StoreHomeSectionType::AboutLibrary->value,
+            'title' => 'في قلب وسط البلد',
+            'headline' => 'عن مكتبة دار القاضي',
+            'body' => "الفقرة الأولى عن المكتبة.\n\nالفقرة الثانية عن الإصدارات القانونية.",
+            'cta_label' => 'تصفح الإصدارات',
+            'link_source' => StoreHomeSectionLinkSource::Catalog->value,
+            'is_enabled' => '1',
+            'banner_image' => UploadedFile::fake()->image('library.jpg', 1200, 900),
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.section_type', 'about_library')
+            ->assertJsonPath('data.body', "الفقرة الأولى عن المكتبة.\n\nالفقرة الثانية عن الإصدارات القانونية.");
+
+        $sectionId = (int) $createRes->json('data.id');
+        $this->assertStringEndsWith('.webp', (string) $createRes->json('data.banner_image_url'));
+
+        $this->getJson('/api/store/home-sections')
+            ->assertOk()
+            ->assertJsonPath('data.0.section_type', 'about_library')
+            ->assertJsonPath('data.0.body', "الفقرة الأولى عن المكتبة.\n\nالفقرة الثانية عن الإصدارات القانونية.")
+            ->assertJsonPath('data.0.resolved_link', '/category');
+
+        $this->assertStringEndsWith('.webp', (string) $this->getJson('/api/store/home-sections')->json('data.0.image_url'));
+
+        // Removing the optional image keeps the body & title intact in text-only mode.
+        $this->post("/api/store/settings/home-sections/{$sectionId}", [
+            '_method' => 'PUT',
+            'section_type' => StoreHomeSectionType::AboutLibrary->value,
+            'title' => 'في قلب وسط البلد',
+            'headline' => 'عن مكتبة دار القاضي',
+            'body' => "الفقرة الأولى عن المكتبة.\n\nالفقرة الثانية عن الإصدارات القانونية.",
+            'remove_banner_image' => '1',
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.banner_image_url', null)
+            ->assertJsonPath('data.body', "الفقرة الأولى عن المكتبة.\n\nالفقرة الثانية عن الإصدارات القانونية.");
+
+        $this->getJson('/api/store/home-sections')
+            ->assertOk()
+            ->assertJsonPath('data.0.image_url', null);
+    }
 }

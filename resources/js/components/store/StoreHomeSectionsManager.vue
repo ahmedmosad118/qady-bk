@@ -99,15 +99,20 @@
                     class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
                     :class="sec.section_type === 'promo_banner'
                       ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                      : 'bg-[var(--crimson-soft)] text-[var(--crimson)]'"
+                      : sec.section_type === 'about_library'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-[var(--crimson-soft)] text-[var(--crimson)]'"
                   >
                     <ImageIcon v-if="sec.section_type === 'promo_banner' && sec.media_type !== 'video'" class="h-3 w-3" aria-hidden="true" />
                     <Film v-else-if="sec.section_type === 'promo_banner' && sec.media_type === 'video'" class="h-3 w-3" aria-hidden="true" />
+                    <Landmark v-else-if="sec.section_type === 'about_library'" class="h-3 w-3" aria-hidden="true" />
                     <BookOpen v-else class="h-3 w-3" aria-hidden="true" />
                     {{
                       sec.section_type === 'promo_banner'
                         ? $t('storeManagement.homeSections.typePromoBanner')
-                        : $t('storeManagement.homeSections.typeProductCollection')
+                        : sec.section_type === 'about_library'
+                          ? $t('storeManagement.homeSections.typeAboutLibrary')
+                          : $t('storeManagement.homeSections.typeProductCollection')
                     }}
                   </span>
 
@@ -119,6 +124,16 @@
                       sec.products?.length
                         ? $t('storeManagement.homeSections.booksBadge', { count: sec.products.length })
                         : $t('storeManagement.homeSections.autoBadge')
+                    }}
+                  </span>
+                  <span
+                    v-else-if="sec.section_type === 'about_library'"
+                    class="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]"
+                  >
+                    {{
+                      sec.banner_image_url
+                        ? $t('storeManagement.homeSections.aboutBadge')
+                        : $t('storeManagement.homeSections.aboutTextOnlyBadge')
                     }}
                   </span>
                   <span
@@ -141,6 +156,12 @@
                   class="mt-0.5 truncate text-xs text-[var(--muted)]"
                 >
                   {{ sec.headline }}
+                </p>
+                <p
+                  v-else-if="sec.section_type === 'about_library' && sec.body"
+                  class="mt-0.5 truncate text-xs text-[var(--muted)]"
+                >
+                  {{ sec.body }}
                 </p>
               </button>
             </div>
@@ -228,28 +249,39 @@
                 <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
                   {{ $t('storeManagement.homeSections.typeLabel') }}
                 </label>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    class="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer"
+                    class="flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-bold transition-colors cursor-pointer"
                     :class="form.section_type === 'product_collection'
                       ? 'border-[var(--crimson)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
                       : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'"
-                    @click="form.section_type = 'product_collection'"
+                    @click="selectSectionType('product_collection')"
                   >
-                    <BookOpen class="h-4 w-4" aria-hidden="true" />
-                    <span>{{ $t('storeManagement.homeSections.typeProductCollection') }}</span>
+                    <BookOpen class="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{{ $t('storeManagement.homeSections.typeProductCollection') }}</span>
                   </button>
                   <button
                     type="button"
-                    class="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer"
+                    class="flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-bold transition-colors cursor-pointer"
                     :class="form.section_type === 'promo_banner'
                       ? 'border-[var(--crimson)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
                       : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'"
-                    @click="form.section_type = 'promo_banner'"
+                    @click="selectSectionType('promo_banner')"
                   >
-                    <ImageIcon class="h-4 w-4" aria-hidden="true" />
-                    <span>{{ $t('storeManagement.homeSections.typePromoBanner') }}</span>
+                    <ImageIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{{ $t('storeManagement.homeSections.typePromoBanner') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-bold transition-colors cursor-pointer"
+                    :class="form.section_type === 'about_library'
+                      ? 'border-[var(--crimson)] bg-[var(--crimson-soft)] text-[var(--crimson)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'"
+                    @click="selectSectionType('about_library')"
+                  >
+                    <Landmark class="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{{ $t('storeManagement.homeSections.typeAboutLibrary') }}</span>
                   </button>
                 </div>
               </div>
@@ -457,6 +489,112 @@
                     {{ errors.link_url[0] }}
                   </p>
                 </div>
+              </div>
+            </template>
+
+            <!-- ABOUT LIBRARY FIELDS -->
+            <template v-else-if="form.section_type === 'about_library'">
+              <div>
+                <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                  {{ $t('storeManagement.homeSections.aboutEyebrowLabel') }}
+                </label>
+                <input
+                  v-model="form.headline"
+                  type="text"
+                  :placeholder="$t('storeManagement.homeSections.aboutEyebrowPlaceholder')"
+                  class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                  {{ $t('storeManagement.homeSections.aboutBodyLabel') }}
+                </label>
+                <textarea
+                  v-model="form.body"
+                  rows="6"
+                  maxlength="5000"
+                  :placeholder="$t('storeManagement.homeSections.aboutBodyPlaceholder')"
+                  class="w-full rounded-xl border bg-[var(--bg)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                  :class="errors.body ? 'border-rose-500' : 'border-[var(--border)]'"
+                />
+                <p v-if="errors.body?.[0]" class="mt-1 text-xs font-semibold text-rose-500">
+                  {{ errors.body[0] }}
+                </p>
+              </div>
+
+              <ImageUploadField
+                v-model="form.banner_image"
+                :current-url="form.banner_image_url"
+                :label="$t('storeManagement.homeSections.aboutImageLabel')"
+                :hint="$t('storeManagement.homeSections.aboutImageHint')"
+                :max-size-mb="8"
+                :error="errors.banner_image?.[0] || ''"
+                @remove="removeBannerImage"
+              />
+
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                    {{ $t('storeManagement.homeSections.ctaLabel') }}
+                  </label>
+                  <input
+                    v-model="form.cta_label"
+                    type="text"
+                    :placeholder="$t('storeManagement.homeSections.ctaDefault')"
+                    class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                  />
+                  <p class="mt-1 text-[11px] text-[var(--muted)]">
+                    {{ $t('storeManagement.homeSections.aboutCtaHint') }}
+                  </p>
+                </div>
+
+                <div>
+                  <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                    {{ $t('storeManagement.homeSections.linkSourceLabel') }}
+                  </label>
+                  <select
+                    v-model="form.link_source"
+                    class="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                  >
+                    <option value="">{{ $t('storeManagement.homeSections.noLink') }}</option>
+                    <option value="catalog">{{ $t('storeManagement.homeSections.linkCatalog') }}</option>
+                    <option value="category">{{ $t('storeManagement.homeSections.linkCategory') }}</option>
+                    <option value="custom_url">{{ $t('storeManagement.homeSections.linkCustomUrl') }}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div v-if="form.link_source === 'category'">
+                <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                  {{ $t('storeManagement.homeSections.targetCategoryLabel') }} <span class="text-rose-500">*</span>
+                </label>
+                <SearchableSelect
+                  v-model="form.link_category_id"
+                  :fetch-options="fetchBannerCategoryOptions"
+                  :selected-option-data="selectedBannerCategoryOption"
+                  :placeholder="$t('storeManagement.homeSections.selectCategoryPlaceholder')"
+                />
+                <p v-if="errors.link_category_id?.[0]" class="mt-1 text-xs font-semibold text-rose-500">
+                  {{ errors.link_category_id[0] }}
+                </p>
+              </div>
+
+              <div v-else-if="form.link_source === 'custom_url'">
+                <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">
+                  {{ $t('storeManagement.homeSections.targetUrlLabel') }} <span class="text-rose-500">*</span>
+                </label>
+                <input
+                  v-model="form.link_url"
+                  type="text"
+                  dir="ltr"
+                  placeholder="/category/12"
+                  class="h-10 w-full rounded-xl border bg-[var(--bg)] px-3.5 text-sm text-[var(--text)] focus:border-[var(--crimson)] focus:outline-none"
+                  :class="errors.link_url ? 'border-rose-500' : 'border-[var(--border)]'"
+                />
+                <p v-if="errors.link_url?.[0]" class="mt-1 text-xs font-semibold text-rose-500">
+                  {{ errors.link_url[0] }}
+                </p>
               </div>
             </template>
 
@@ -683,6 +821,7 @@ import {
   BookOpen,
   Film,
   Image as ImageIcon,
+  Landmark,
   Layers,
   Pencil,
   Plus,
@@ -722,6 +861,7 @@ const emptyForm = () => ({
   section_type: 'product_collection',
   title: '',
   subtitle: '',
+  body: '',
   headline: '',
   cta_label: t('storeManagement.homeSections.ctaDefault'),
   media_type: 'image',
@@ -838,14 +978,16 @@ const startEdit = (section) => {
   videoLocalError.value = '';
   errors.value = {};
   editingId.value = section.id;
+  const isAbout = section.section_type === 'about_library';
   form.value = {
     section_type: section.section_type || 'product_collection',
     title: section.title || '',
     subtitle: section.subtitle || '',
+    body: section.body || '',
     headline: section.headline || '',
-    cta_label: section.cta_label || t('storeManagement.homeSections.ctaDefault'),
+    cta_label: isAbout ? (section.cta_label || '') : (section.cta_label || t('storeManagement.homeSections.ctaDefault')),
     media_type: section.media_type || 'image',
-    link_source: section.link_source || 'catalog',
+    link_source: isAbout ? (section.link_source || '') : (section.link_source || 'catalog'),
     link_category_id: section.link_category_id ?? null,
     link_category: section.link_category || null,
     link_url: section.link_url || '',
@@ -863,6 +1005,23 @@ const startEdit = (section) => {
     remove_banner_video: false,
   };
   editorOpen.value = true;
+};
+
+const selectSectionType = (type) => {
+  form.value.section_type = type;
+  if (!editingId.value) {
+    if (type === 'about_library') {
+      form.value.cta_label = '';
+      form.value.link_source = '';
+    } else if (type === 'promo_banner') {
+      if (!form.value.cta_label) {
+        form.value.cta_label = t('storeManagement.homeSections.ctaDefault');
+      }
+      if (!form.value.link_source) {
+        form.value.link_source = 'catalog';
+      }
+    }
+  }
 };
 
 const closeEditor = () => {
@@ -969,6 +1128,20 @@ const buildFormData = (isUpdate) => {
       body.append('banner_video', f.banner_video);
     } else if (f.remove_banner_video) {
       body.append('remove_banner_video', '1');
+    }
+  } else if (f.section_type === 'about_library') {
+    body.append('headline', f.headline || '');
+    body.append('body', f.body || '');
+    body.append('cta_label', f.cta_label || '');
+    body.append('media_type', 'image');
+    body.append('link_source', f.link_source || '');
+    body.append('link_category_id', f.link_source === 'category' && f.link_category_id ? String(f.link_category_id) : '');
+    body.append('link_url', f.link_source === 'custom_url' ? (f.link_url || '') : '');
+
+    if (f.banner_image instanceof File) {
+      body.append('banner_image', f.banner_image);
+    } else if (f.remove_banner_image) {
+      body.append('remove_banner_image', '1');
     }
   } else {
     body.append('subtitle', f.subtitle || '');

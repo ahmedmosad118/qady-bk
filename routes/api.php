@@ -79,8 +79,11 @@ Route::prefix('store')->group(function () {
     Route::post('/auth/forgot-password', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
     Route::post('/auth/reset-password', [CustomerAuthController::class, 'resetPassword'])->middleware('throttle:10,1');
     Route::get('/governorates', [GovernorateController::class, 'storeList']);
+    Route::get('/filters', [StoreCatalogController::class, 'filters']);
     Route::get('/categories', [StoreCatalogController::class, 'categories']);
+    Route::get('/categories/{category}', [StoreCatalogController::class, 'showCategory'])->whereNumber('category');
     Route::get('/books', [StoreCatalogController::class, 'books']);
+    Route::get('/books/{product}', [StoreCatalogController::class, 'showBook'])->whereNumber('product');
     Route::get('/books/{product}/related', [StoreCatalogController::class, 'relatedBooks'])->whereNumber('product');
     Route::post('/orders', [StoreOrderController::class, 'store'])->middleware('throttle:20,1');
 

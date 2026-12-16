@@ -8,6 +8,7 @@ enum StoreHomeSectionType: string
 {
     case ProductCollection = 'product_collection';
     case PromoBanner = 'promo_banner';
+    case AboutLibrary = 'about_library';
 
     /**
      * @return array<int, string>

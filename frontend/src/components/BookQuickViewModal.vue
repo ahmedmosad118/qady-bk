@@ -98,7 +98,7 @@ function addAndClose() {
               </div>
               <div>
                 <span class="block" style="color: var(--muted);">الصفحات</span>
-                <strong class="mt-0.5 block">{{ catalog.activeModalBook.pages }}</strong>
+                <strong class="mt-0.5 block">{{ catalog.activeModalBook.pages_count ?? catalog.activeModalBook.pages ?? '—' }}</strong>
               </div>
               <div>
                 <span class="block" style="color: var(--muted);">المجلدات</span>

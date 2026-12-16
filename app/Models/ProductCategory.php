@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsModelActivity;
+use App\Services\Store\StoreCatalogFacetsService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -157,5 +158,16 @@ class ProductCategory extends Model implements HasMedia
     public function scopeVisibleInShop(Builder $query): Builder
     {
         return $query->where('is_active', true)->where('show_in_shop', true);
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(function (): void {
+            app(StoreCatalogFacetsService::class)->clearCache();
+        });
+
+        static::deleted(function (): void {
+            app(StoreCatalogFacetsService::class)->clearCache();
+        });
     }
 }

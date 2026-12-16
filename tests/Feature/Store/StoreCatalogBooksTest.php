@@ -16,6 +16,8 @@ use App\Models\ProductCategory;
 use App\Models\StoreOrder;
 use App\Models\StoreOrderItem;
 use App\Models\User;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
 use App\Services\Pos\PosShiftService;
 use Database\Seeders\PaymentMethodSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -350,5 +352,196 @@ class StoreCatalogBooksTest extends TestCase
             ->assertJsonCount(2, 'data');
 
         $this->assertSame([$bookC->id, $bookB->id], collect($paginated->json('data'))->pluck('id')->all());
+    }
+
+    public function test_filters_endpoint_returns_facets_and_invalidates_cache_on_product_changes(): void
+    {
+        $parentA = ProductCategory::factory()->visibleInShop()->create(['name' => 'القانون المدني']);
+        $parentB = ProductCategory::factory()->visibleInShop()->create(['name' => 'القانون الجنائي']);
+        ProductCategory::factory()->create(['name' => 'قسم مخفي', 'show_in_shop' => false]);
+
+        Product::factory()->visibleInShop()->inCategory($parentA)->create([
+            'publication_year' => 2024,
+            'publisher' => 'دار النهضة',
+            'author' => 'د. السنهوري',
+        ]);
+        Product::factory()->visibleInShop()->inCategory($parentB)->create([
+            'publication_year' => 2022,
+            'publisher' => 'دار الشروق',
+            'author' => 'د. نجيب حسني',
+        ]);
+        // Hidden product must not leak into facets.
+        Product::factory()->create([
+            'show_in_shop' => false,
+            'publication_year' => 1999,
+            'publisher' => 'ناشر مخفي',
+            'author' => 'مؤلف مخفي',
+        ]);
+
+        $this->getJson('/api/store/filters')
+            ->assertOk()
+            ->assertJsonPath('data.years', [2024, 2022])
+            ->assertJsonPath('data.publishers', ['دار الشروق', 'دار النهضة'])
+            ->assertJsonPath('data.authors', ['د. السنهوري', 'د. نجيب حسني'])
+            ->assertJsonPath('data.total_books', 2)
+            ->assertJsonPath('data.total_categories', 2);
+
+        // Category-scoped facets preserve global counts.
+        $this->getJson("/api/store/filters?category_id={$parentA->id}")
+            ->assertOk()
+            ->assertJsonPath('data.years', [2024])
+            ->assertJsonPath('data.publishers', ['دار النهضة'])
+            ->assertJsonPath('data.authors', ['د. السنهوري'])
+            ->assertJsonPath('data.total_books', 2)
+            ->assertJsonPath('data.total_categories', 2);
+
+        // Creating a new visible product invalidates cached facets automatically.
+        Product::factory()->visibleInShop()->inCategory($parentA)->create([
+            'publication_year' => 2026,
+            'publisher' => 'مكتبة دار القاضي',
+            'author' => 'د. فتحي سرور',
+        ]);
+
+        $this->getJson('/api/store/filters')
+            ->assertOk()
+            ->assertJsonPath('data.years', [2026, 2024, 2022])
+            ->assertJsonPath('data.total_books', 3)
+            ->assertJsonFragment(['د. فتحي سرور']);
+    }
+
+    public function test_books_endpoint_filters_by_author_and_ids(): void
+    {
+        $book1 = Product::factory()->visibleInShop()->create(['author' => 'د. عبد الرزاق السنهوري']);
+        $book2 = Product::factory()->visibleInShop()->create(['author' => 'د. محمود نجيب حسني']);
+        $book3 = Product::factory()->visibleInShop()->create(['author' => 'د. عبد الرزاق السنهوري']);
+
+        $authorResponse = $this->getJson('/api/store/books?author='.urlencode('د. عبد الرزاق السنهوري'))
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            [$book1->id, $book3->id],
+            collect($authorResponse->json('data'))->pluck('id')->all()
+        );
+
+        $idsResponse = $this->getJson("/api/store/books?ids={$book2->id},{$book3->id}&page=1&per_page=10")
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.total', 2);
+
+        $this->assertEqualsCanonicalizing(
+            [$book2->id, $book3->id],
+            collect($idsResponse->json('data'))->pluck('id')->all()
+        );
+
+        // Empty ids query yields 0 results rather than returning all books.
+        $this->getJson('/api/store/books?ids=')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
+    public function test_books_endpoint_logical_sorting_modes_and_in_stock_priority(): void
+    {
+        $warehouse = Warehouse::query()->create([
+            'code' => 'WH-MAIN',
+            'name' => 'المخزن الرئيسي',
+            'address' => 'القاهرة',
+            'is_default' => true,
+            'is_active' => true,
+        ]);
+
+        $outOfStockNew = Product::factory()->visibleInShop()->create([
+            'name' => 'نفدت كميته 2026',
+            'publication_year' => 2026,
+            'selling_price' => 200,
+            'discount_price' => null,
+            'created_at' => now(),
+        ]);
+
+        $inStock2023 = Product::factory()->visibleInShop()->create([
+            'name' => 'متاح 2023 بخصم كبير',
+            'publication_year' => 2023,
+            'selling_price' => 200,
+            'discount_price' => 100, // 50% off
+            'created_at' => now()->subDays(2),
+        ]);
+
+        $inStockNullYear = Product::factory()->visibleInShop()->create([
+            'name' => 'متاح بدون سنة بخصم صغير',
+            'publication_year' => null,
+            'selling_price' => 100,
+            'discount_price' => 90, // 10% off
+            'created_at' => now()->subDay(),
+        ]);
+
+        WarehouseStock::query()->create([
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $inStock2023->id,
+            'quantity' => 5,
+        ]);
+        WarehouseStock::query()->create([
+            'warehouse_id' => $warehouse->id,
+            'product_id' => $inStockNullYear->id,
+            'quantity' => 3,
+        ]);
+
+        // latest: in-stock first ordered by created_at DESC, then out-of-stock
+        $this->assertSame(
+            [$inStockNullYear->id, $inStock2023->id, $outOfStockNew->id],
+            collect($this->getJson('/api/store/books?sort=latest')->assertOk()->json('data'))->pluck('id')->all()
+        );
+
+        // newest: in-stock first, non-null publication_year DESC before null year, then out-of-stock
+        $this->assertSame(
+            [$inStock2023->id, $inStockNullYear->id, $outOfStockNew->id],
+            collect($this->getJson('/api/store/books?sort=newest')->assertOk()->json('data'))->pluck('id')->all()
+        );
+
+        // discounted: highest discount percentage first, non-discounted last
+        $this->assertSame(
+            [$inStock2023->id, $inStockNullYear->id, $outOfStockNew->id],
+            collect($this->getJson('/api/store/books?sort=discounted')->assertOk()->json('data'))->pluck('id')->all()
+        );
+
+        // most_demanded: in-stock books rank ahead of out-of-stock even when out-of-stock has higher ID
+        $mostDemandedIds = collect($this->getJson('/api/store/books?sort=most_demanded')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+        $this->assertSame($outOfStockNew->id, end($mostDemandedIds));
+    }
+
+    public function test_single_book_and_category_endpoints_and_category_search(): void
+    {
+        $parent = ProductCategory::factory()->visibleInShop()->create(['name' => 'القانون الدستوري']);
+        $child = ProductCategory::factory()->childOf($parent)->visibleInShop()->create(['name' => 'الحقوق والحريات']);
+        ProductCategory::factory()->visibleInShop()->create(['name' => 'القانون التجاري']);
+
+        $visibleBook = Product::factory()->visibleInShop()->inCategory($child)->create([
+            'author' => 'د. يحيى الجمل',
+        ]);
+        Product::factory()->visibleInShop()->inCategory($parent)->create([
+            'author' => 'د. يحيى الجمل',
+        ]);
+        $hiddenBook = Product::factory()->create(['show_in_shop' => false]);
+
+        $this->getJson("/api/store/books/{$visibleBook->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $visibleBook->id)
+            ->assertJsonPath('data.author_books_count', 2);
+
+        $this->getJson("/api/store/books/{$hiddenBook->id}")->assertNotFound();
+
+        // Resolving a subcategory ID returns its visible parent with children.
+        $this->getJson("/api/store/categories/{$child->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $parent->id)
+            ->assertJsonPath('data.children.0.id', $child->id);
+
+        // Searching categories matches parent or child names.
+        $this->getJson('/api/store/categories?search='.urlencode('الحريات').'&page=1&per_page=10')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $parent->id)
+            ->assertJsonPath('meta.total', 1);
     }
 }

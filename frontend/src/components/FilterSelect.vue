@@ -1,6 +1,6 @@
 <script setup>
-import { PhCaretDown, PhCheck } from '@phosphor-icons/vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { PhCaretDown, PhCheck, PhMagnifyingGlass } from '@phosphor-icons/vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   modelValue: {
@@ -19,16 +19,39 @@ const props = defineProps({
     type: String,
     default: 'var(--surface)',
   },
+  searchable: {
+    type: Boolean,
+    default: false,
+  },
+  searchPlaceholder: {
+    type: String,
+    default: 'بحث...',
+  },
 })
 
 const emit = defineEmits(['update:modelValue'])
 
 const isOpen = ref(false)
 const rootRef = ref(null)
+const filterQuery = ref('')
 
 const selectedLabel = computed(() => {
   const match = props.options.find((opt) => String(opt.value) === String(props.modelValue))
-  return match ? match.label : ''
+  return match ? match.label : (props.options[0]?.label || '')
+})
+
+const showSearch = computed(() => props.searchable && props.options.length > 8)
+
+const filteredOptions = computed(() => {
+  const q = filterQuery.value.trim().toLowerCase()
+  if (!showSearch.value || !q) return props.options
+  return props.options.filter((opt) => String(opt.label || '').toLowerCase().includes(q))
+})
+
+watch(isOpen, (open) => {
+  if (!open) {
+    filterQuery.value = ''
+  }
 })
 
 function selectOption(value) {
@@ -66,7 +89,7 @@ onBeforeUnmount(() => {
       :aria-label="ariaLabel"
       :aria-expanded="isOpen"
       aria-haspopup="listbox"
-      class="cursor-pointer flex min-w-[132px] items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors focus:outline-none"
+      class="cursor-pointer flex min-w-[132px] max-w-[220px] items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors focus:outline-none"
       :class="isOpen ? 'border-[#9E1B32] ring-2 ring-[#9E1B32]/15' : 'hover:border-[#9E1B32]'"
       :style="{
         borderColor: isOpen ? '#9E1B32' : 'var(--rule-strong)',
@@ -87,12 +110,30 @@ onBeforeUnmount(() => {
       v-if="isOpen"
       role="listbox"
       :aria-label="ariaLabel"
-      class="absolute start-0 top-full z-30 mt-1.5 min-w-full w-max max-w-[260px] overflow-hidden rounded-2xl border p-1.5 shadow-2xl"
+      class="absolute start-0 top-full z-30 mt-1.5 min-w-full w-max max-w-[280px] overflow-hidden rounded-2xl border p-1.5 shadow-2xl"
       style="border-color: var(--rule); background-color: var(--surface); color: var(--ink);"
     >
+      <div v-if="showSearch" class="mb-1.5 border-b px-1 pb-1.5" style="border-color: var(--rule);">
+        <div class="relative">
+          <PhMagnifyingGlass
+            class="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-xs"
+            style="color: var(--muted);"
+            aria-hidden="true"
+          />
+          <input
+            v-model="filterQuery"
+            type="search"
+            :placeholder="searchPlaceholder"
+            class="h-8 w-full rounded-lg border ps-7 pe-2.5 text-xs focus:border-[#9E1B32] focus:outline-none"
+            style="border-color: var(--rule-strong); background-color: var(--paper); color: var(--ink);"
+            @click.stop
+          />
+        </div>
+      </div>
+
       <div class="max-h-60 overflow-y-auto space-y-0.5">
         <button
-          v-for="opt in options"
+          v-for="opt in filteredOptions"
           :key="String(opt.value)"
           type="button"
           role="option"
@@ -113,6 +154,10 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
         </button>
+
+        <p v-if="filteredOptions.length === 0" class="px-3 py-3 text-center text-xs" style="color: var(--muted);">
+          لا توجد نتائج مطابقة
+        </p>
       </div>
     </div>
   </div>

@@ -568,7 +568,7 @@ async function handleChangePassword() {
           <div v-else-if="orders.length === 0" class="mt-6 rounded-2xl border px-6 py-12 text-center" style="border-color: var(--rule); background-color: var(--paper);">
             <PhShoppingBag class="mx-auto text-4xl text-[#9E1B32]" aria-hidden="true" />
             <p class="mt-3 text-base font-bold">لا توجد طلبات سابقة حتى الآن</p>
-            <RouterLink to="/#catalog" class="btn-press mt-5 inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#7D1426]">
+            <RouterLink :to="{ name: 'category' }" class="btn-press mt-5 inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#7D1426]">
               <span>تصفح الإصدارات</span>
               <PhArrowLeft aria-hidden="true" />
             </RouterLink>
@@ -743,7 +743,7 @@ async function handleChangePassword() {
             <p class="mt-3 text-sm font-bold">لا توجد كوبونات خصم متاحة حالياً</p>
             <p class="mt-1.5 text-xs" style="color: var(--muted);">ستظهر هنا أكواد الخصم الخاصة بك عند توفر عروض جديدة</p>
             <RouterLink
-              :to="{ path: '/', hash: '#catalog' }"
+              :to="{ name: 'category' }"
               class="btn-press mt-5 inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#7D1426]"
             >
               <PhBookOpen class="text-base" aria-hidden="true" />

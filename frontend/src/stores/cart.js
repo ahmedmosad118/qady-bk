@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { safeStorageGet, safeStorageSet } from '@/utils/security'
 import { useCatalogStore } from './catalog'
 
@@ -16,7 +16,7 @@ export const useCartStore = defineStore('cart', () => {
   const detailedItems = computed(() =>
     items.value
       .map((entry) => {
-        const book = catalog.books.find((b) => b.id === entry.id)
+        const book = catalog.booksById[String(entry.id)]
         if (!book) return null
         return { ...book, qty: entry.qty }
       })
@@ -24,23 +24,21 @@ export const useCartStore = defineStore('cart', () => {
   )
 
   const totalCount = computed(() =>
-    detailedItems.value.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
+    items.value.reduce((sum, entry) => sum + (Number(entry.qty) || 0), 0),
   )
 
-  watch(
-    () => [catalog.loading, catalog.books.length],
-    ([loading, count]) => {
-      if (!loading && count > 0 && items.value.length > 0) {
-        const validIds = new Set(catalog.books.map((b) => String(b.id)))
-        const cleaned = items.value.filter((entry) => validIds.has(String(entry.id)))
-        if (cleaned.length !== items.value.length) {
-          items.value = cleaned
-          persist()
-        }
+  async function hydrateCartItems() {
+    if (items.value.length === 0) return
+    const ids = items.value.map((entry) => entry.id)
+    const { resolvedIds, resolved } = await catalog.hydrateBooksByIds(ids)
+    if (resolved && resolvedIds) {
+      const cleaned = items.value.filter((entry) => resolvedIds.has(String(entry.id)))
+      if (cleaned.length !== items.value.length) {
+        items.value = cleaned
+        persist()
       }
-    },
-    { immediate: true },
-  )
+    }
+  }
 
   const subtotal = computed(() =>
     detailedItems.value.reduce((sum, item) => sum + item.price * item.qty, 0),
@@ -58,17 +56,20 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   function addItem(bookId) {
-    const existing = items.value.find((i) => i.id === bookId)
+    const existing = items.value.find((i) => String(i.id) === String(bookId))
     if (existing) {
       existing.qty += 1
     } else {
       items.value.push({ id: bookId, qty: 1 })
     }
     persist()
+    if (!catalog.booksById[String(bookId)]) {
+      catalog.hydrateBooksByIds([bookId])
+    }
   }
 
   function updateQty(bookId, delta) {
-    const idx = items.value.findIndex((i) => i.id === bookId)
+    const idx = items.value.findIndex((i) => String(i.id) === String(bookId))
     if (idx === -1) return
     items.value[idx].qty += delta
     if (items.value[idx].qty <= 0) {
@@ -78,7 +79,7 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   function removeItem(bookId) {
-    items.value = items.value.filter((i) => i.id !== bookId)
+    items.value = items.value.filter((i) => String(i.id) !== String(bookId))
     persist()
   }
 
@@ -100,6 +101,7 @@ export const useCartStore = defineStore('cart', () => {
     subtotal,
     shipping,
     total,
+    hydrateCartItems,
     addItem,
     updateQty,
     removeItem,

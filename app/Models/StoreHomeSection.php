@@ -27,6 +27,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'section_type',
     'title',
     'subtitle',
+    'body',
     'headline',
     'cta_label',
     'media_type',

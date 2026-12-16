@@ -26,6 +26,7 @@ const router = createRouter({
     },
     {
       path: '/category/:id?/:subId?',
+      alias: ['/books'],
       name: 'category',
       component: CategoryView,
       meta: { title: 'الأقسام القانونية | مكتبة دار القاضي' },

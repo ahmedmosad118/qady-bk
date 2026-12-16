@@ -72,6 +72,24 @@ class StoreHomeSectionPublicService
             ];
         }
 
+        if ($section->section_type === StoreHomeSectionType::AboutLibrary) {
+            return [
+                'id' => $section->id,
+                'section_type' => StoreHomeSectionType::AboutLibrary->value,
+                'title' => $section->title,
+                'headline' => $section->headline,
+                'subtitle' => $section->subtitle,
+                'body' => $section->body,
+                'cta_label' => $section->cta_label,
+                'image_url' => $section->banner_image_url,
+                'banner_image_url' => $section->banner_image_url,
+                'link_source' => $section->link_source?->value,
+                'link_category_id' => $section->link_category_id,
+                'link_url' => $section->link_url,
+                'resolved_link' => $section->link_source ? $this->resolveBannerLink($section) : null,
+            ];
+        }
+
         $limit = max(2, min(24, (int) ($section->items_limit ?: 8)));
         $categories = $section->enable_category_filter
             ? $section->categories->map(static fn (ProductCategory $cat): array => [

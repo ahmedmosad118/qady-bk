@@ -1,6 +1,6 @@
 <script setup>
 import { PhArrowLeft, PhBookOpenText, PhCaretLeft, PhCaretRight } from '@phosphor-icons/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCatalogStore } from '@/stores/catalog'
 
@@ -17,7 +17,17 @@ const props = defineProps({
     type: String,
     default: 'تصفح حسب التخصص القانوني',
   },
+  hasMore: {
+    type: Boolean,
+    default: false,
+  },
+  loadingMore: {
+    type: Boolean,
+    default: false,
+  },
 })
+
+const emit = defineEmits(['load-more'])
 
 const catalog = useCatalogStore()
 const sliderRef = ref(null)
@@ -39,17 +49,36 @@ const updateScrollState = () => {
   const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
   const current = Math.abs(el.scrollLeft)
   canScrollPrev.value = current > 8
-  canScrollNext.value = current < maxScroll - 8
+  canScrollNext.value = current < maxScroll - 8 || props.hasMore
+
+  if (props.hasMore && !props.loadingMore && maxScroll > 0 && current >= maxScroll - 160) {
+    emit('load-more')
+  }
 }
 
 const scrollSlider = (direction) => {
   const el = sliderRef.value
   if (!el) return
+  const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+  const current = Math.abs(el.scrollLeft)
+
+  if (direction === 'next' && props.hasMore && !props.loadingMore && current >= maxScroll - 220) {
+    emit('load-more')
+  }
+
   const step = Math.max(240, Math.floor(el.clientWidth * 0.75))
   el.scrollBy({ left: direction === 'next' ? -step : step, behavior: 'smooth' })
 }
 
-const showControls = computed(() => props.categories.length > 4)
+const showControls = computed(() => props.categories.length > 4 || props.hasMore)
+
+watch(
+  () => [props.categories.length, props.hasMore],
+  async () => {
+    await nextTick()
+    updateScrollState()
+  },
+)
 
 onMounted(updateScrollState)
 </script>
@@ -135,6 +164,22 @@ onMounted(updateScrollState)
           </div>
         </RouterLink>
       </article>
+
+      <div
+        v-if="loadingMore"
+        aria-label="جارٍ تحميل المزيد من الأقسام"
+        class="w-[calc((100%-1rem)/2)] min-w-[calc((100%-1rem)/2)] shrink-0 snap-start sm:w-[calc((100%-2.5rem)/3)] sm:min-w-[calc((100%-2.5rem)/3)] lg:w-[calc((100%-3.75rem)/4)] lg:min-w-[calc((100%-3.75rem)/4)]"
+      >
+        <div
+          class="h-full animate-pulse overflow-hidden rounded-2xl border"
+          style="border-color: var(--rule); background-color: var(--surface);"
+        >
+          <div class="aspect-[4/3] w-full bg-[#E8E2D5]/70" />
+          <div class="px-4 py-4">
+            <div class="h-4 w-2/3 rounded bg-[#E8E2D5]" />
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </template>

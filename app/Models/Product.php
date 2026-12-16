@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Store\StoreOrderStatus;
 use App\Models\Concerns\LogsModelActivity;
+use App\Services\Store\StoreCatalogFacetsService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -355,6 +356,18 @@ class Product extends Model implements HasMedia
             if ($product->purchaseInvoiceItems()->exists()) {
                 throw new \LogicException('Cannot delete product that has associated purchase invoice items.');
             }
+        });
+
+        static::saved(function (): void {
+            app(StoreCatalogFacetsService::class)->clearCache();
+        });
+
+        static::deleted(function (): void {
+            app(StoreCatalogFacetsService::class)->clearCache();
+        });
+
+        static::restored(function (): void {
+            app(StoreCatalogFacetsService::class)->clearCache();
         });
     }
 }

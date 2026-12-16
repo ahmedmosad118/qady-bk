@@ -135,6 +135,7 @@ class StoreHomeSectionService
             'section_type' => $section->section_type?->value ?? (string) $section->section_type,
             'title' => $section->title,
             'subtitle' => $section->subtitle,
+            'body' => $section->body,
             'headline' => $section->headline,
             'cta_label' => $section->cta_label,
             'media_type' => $section->media_type?->value ?? (string) $section->media_type,

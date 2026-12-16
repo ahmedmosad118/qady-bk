@@ -23,6 +23,36 @@ function buildFallbackHierarchy() {
 }
 
 export const bookService = {
+  async getCatalogFilters({ categoryId = 0, signal } = {}) {
+    if (HAS_API) {
+      try {
+        const params = new URLSearchParams()
+        if (categoryId > 0) params.set('category_id', String(categoryId))
+        const qs = params.toString()
+        const res = await apiRequest(qs ? `/store/filters?${qs}` : '/store/filters', { signal })
+        const data = res?.data || {}
+        return {
+          years: Array.isArray(data.years) ? data.years : [],
+          publishers: Array.isArray(data.publishers) ? data.publishers : [],
+          authors: Array.isArray(data.authors) ? data.authors : [],
+          total_books: Number(data.total_books || 0),
+          total_categories: Number(data.total_categories || 0),
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+      }
+    }
+
+    const fallback = buildFallbackHierarchy()
+    return {
+      years: [...new Set(fallback.books.map((b) => b.year).filter(Boolean))].sort((a, b) => b - a),
+      publishers: [...new Set(fallback.books.map((b) => b.publisher).filter(Boolean))].sort(),
+      authors: [...new Set(fallback.books.map((b) => b.author).filter(Boolean))].sort(),
+      total_books: fallback.books.length,
+      total_categories: fallback.parentCategories.length,
+    }
+  },
+
   async listCatalog(signal) {
     if (HAS_API) {
       try {
@@ -40,13 +70,14 @@ export const bookService = {
     return buildFallbackHierarchy()
   },
 
-  async listCategoriesPage({ page = 1, perPage = 12, signal } = {}) {
+  async listCategoriesPage({ page = 1, perPage = 12, search = '', signal } = {}) {
     if (HAS_API) {
       try {
         const params = new URLSearchParams({
           page: String(page),
           per_page: String(perPage),
         })
+        if (search && search.trim()) params.set('search', search.trim())
         const res = await apiRequest(`/store/categories?${params.toString()}`, { signal })
         return {
           items: Array.isArray(res?.data) ? res.data : [],
@@ -56,7 +87,10 @@ export const bookService = {
         if (err?.name === 'AbortError') throw err
       }
     }
-    const fallback = buildFallbackHierarchy().parentCategories
+    const q = search.trim().toLowerCase()
+    const fallback = buildFallbackHierarchy().parentCategories.filter((c) =>
+      q ? c.name.toLowerCase().includes(q) : true,
+    )
     const start = (Math.max(1, page) - 1) * perPage
     const items = fallback.slice(start, start + perPage)
     return {
@@ -71,6 +105,20 @@ export const bookService = {
     }
   },
 
+  async getCategoryById(id, signal) {
+    if (!id) return null
+    if (HAS_API) {
+      try {
+        const res = await apiRequest(`/store/categories/${encodeURIComponent(id)}`, { signal })
+        return res?.data || null
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+        return null
+      }
+    }
+    return buildFallbackHierarchy().parentCategories.find((c) => String(c.id) === String(id)) || null
+  },
+
   async listBooksPage({
     page = 1,
     perPage = 12,
@@ -78,7 +126,9 @@ export const bookService = {
     search = '',
     year = '',
     publisher = '',
-    sort = 'featured',
+    author = '',
+    sort = 'most_demanded',
+    ids = null,
     signal,
   } = {}) {
     if (HAS_API) {
@@ -92,6 +142,10 @@ export const bookService = {
         if (search) params.set('search', search)
         if (year && year !== 'all') params.set('year', String(year))
         if (publisher && publisher !== 'all') params.set('publisher', publisher)
+        if (author && author !== 'all') params.set('author', author)
+        if (Array.isArray(ids)) {
+          params.set('ids', ids.join(','))
+        }
 
         const res = await apiRequest(`/store/books?${params.toString()}`, { signal })
         return {
@@ -114,6 +168,56 @@ export const bookService = {
         total: fallback.length,
         has_more: start + perPage < fallback.length,
       },
+    }
+  },
+
+  async getBookById(id, signal) {
+    if (!id) return null
+    if (HAS_API) {
+      try {
+        const res = await apiRequest(`/store/books/${encodeURIComponent(id)}`, { signal })
+        return res?.data || null
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+        return null
+      }
+    }
+    const fallback = buildFallbackHierarchy().books
+    const found = fallback.find((b) => String(b.id) === String(id)) || null
+    if (!found) return null
+    return {
+      ...found,
+      author_books_count: fallback.filter((b) => b.author === found.author).length,
+    }
+  },
+
+  async getBooksByIds(ids, signal) {
+    const cleanIds = [...new Set((ids || []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))]
+    if (cleanIds.length === 0) return { items: [], resolved: true }
+
+    if (HAS_API) {
+      try {
+        const params = new URLSearchParams({
+          ids: cleanIds.join(','),
+          page: '1',
+          per_page: String(Math.min(100, cleanIds.length)),
+        })
+        const res = await apiRequest(`/store/books?${params.toString()}`, { signal })
+        return {
+          items: Array.isArray(res?.data) ? res.data : [],
+          resolved: true,
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+        return { items: [], resolved: false }
+      }
+    }
+
+    const fallback = buildFallbackHierarchy().books
+    const idSet = new Set(cleanIds.map(String))
+    return {
+      items: fallback.filter((b) => idSet.has(String(b.id))),
+      resolved: true,
     }
   },
 

@@ -335,7 +335,7 @@ async function handleSubmitOrder() {
           <p class="mt-4 text-lg font-bold">سلة المشتريات فارغة حالياً</p>
           <p class="mt-1 text-xs" style="color: var(--muted);">أضف الكتب والمراجع التي ترغب بشرائها أولاً.</p>
           <RouterLink
-            to="/#catalog"
+            :to="{ name: 'category' }"
             class="btn-press mt-5 inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] px-6 py-3 text-xs font-bold text-white hover:bg-[#7D1426]"
           >
             <span>تصفح الإصدارات</span>

@@ -33,9 +33,11 @@ const relatedLoading = ref(false)
 let relatedAbort = null
 
 const bookId = computed(() => String(route.params.id || ''))
+const loadingBook = ref(false)
+let bookAbort = null
 
 const book = computed(
-  () => catalog.books.find((b) => String(b.id) === bookId.value) || null,
+  () => catalog.booksById[bookId.value] || null,
 )
 
 const isWished = computed(() => (book.value ? catalog.isWishlisted(book.value.id) : false))
@@ -71,6 +73,9 @@ const discountPercent = computed(() => {
 
 const authorBooksCount = computed(() => {
   if (!book.value?.author) return 0
+  if (book.value.author_books_count != null) {
+    return Number(book.value.author_books_count)
+  }
   return catalog.books.filter((b) => b.author === book.value.author).length
 })
 
@@ -109,10 +114,27 @@ async function loadRelated(id) {
   }
 }
 
+async function loadBook(id) {
+  if (bookAbort) bookAbort.abort()
+  if (!id) return
+  bookAbort = new AbortController()
+  loadingBook.value = true
+  try {
+    await catalog.fetchBookById(id, { signal: bookAbort.signal })
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      // Leave book null if missing
+    }
+  } finally {
+    loadingBook.value = false
+  }
+}
+
 watch(
   bookId,
   (id) => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+    loadBook(id)
     loadRelated(id)
   },
   { immediate: true },
@@ -129,6 +151,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  if (bookAbort) bookAbort.abort()
   if (relatedAbort) relatedAbort.abort()
 })
 
@@ -148,7 +171,7 @@ function goToAuthorBooks() {
   if (!book.value?.author) return
   router.push({
     name: 'category',
-    query: { cat: 'الكل', q: book.value.author },
+    query: { author: book.value.author },
   })
 }
 
@@ -185,7 +208,7 @@ function goToCategory() {
 
       <!-- Loading -->
       <div
-        v-if="catalog.loading && !book"
+        v-if="(loadingBook || catalog.loading) && !book"
         class="rounded-3xl border p-12 text-center"
         style="border-color: var(--rule); background-color: var(--surface);"
       >
