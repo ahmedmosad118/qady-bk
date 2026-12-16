@@ -2,6 +2,27 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { apiRequest } from '@/services/apiClient'
 
+export const DEFAULT_FOOTER_SECTION = {
+  id: 'footer',
+  type: 'footer',
+  is_visible: true,
+  is_custom: false,
+  data: {
+    headline: 'أكبر مكتبة متخصصة في القانون في مصر… مكتبة القاضي!',
+    highlights: [
+      'بتدور على كتاب قانوني معين؟',
+      'محتاج رسالة ماجستير أو دكتوراه؟',
+      'عايز مرجع موثوق يساعدك في دراستك أو شغلك القانوني؟',
+    ],
+    description:
+      'في مكتبة القاضي هتلاقي مجموعة مميزة من الكتب والمراجع القانونية، ورسائل الماجستير والدكتوراه، بخبرة تمتد لأكثر من 30 عامًا في خدمة القانون وأهله. 👨‍⚖️📚',
+    tagline: 'لأننا مؤمنين إن المرجع الصح… هو أول خطوة في طريق النجاح. ⚖️📖',
+    address: '29 شارع عبد الخالق ثروت – وسط البلد – القاهرة',
+    phone: '01229619599',
+    bottom_tagline: 'طبعات محققة · تجليد فاخر · شحن لجميع المحافظات',
+  },
+}
+
 export const DEFAULT_STORE_SECTIONS = [
   {
     id: 'top_bar',
@@ -17,6 +38,7 @@ export const DEFAULT_STORE_SECTIONS = [
       ],
     },
   },
+  DEFAULT_FOOTER_SECTION,
 ]
 
 export const useSectionsStore = defineStore('sections', () => {
@@ -31,6 +53,10 @@ export const useSectionsStore = defineStore('sections', () => {
     sections.value.find((s) => s.type === 'top_bar') || null,
   )
 
+  const footerSection = computed(() =>
+    sections.value.find((s) => s.type === 'footer') || DEFAULT_FOOTER_SECTION,
+  )
+
   async function fetchSections() {
     if (loaded.value) return
     if (pendingFetch) return pendingFetch
@@ -42,7 +68,7 @@ export const useSectionsStore = defineStore('sections', () => {
         }
         loaded.value = true
       } catch {
-        // Keep default top bar
+        // Keep defaults
       } finally {
         pendingFetch = null
       }
@@ -74,6 +100,7 @@ export const useSectionsStore = defineStore('sections', () => {
     homeSections,
     homeSectionsLoaded,
     topBarSection,
+    footerSection,
     fetchSections,
     fetchHomeSections,
   }

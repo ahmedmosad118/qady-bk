@@ -1,6 +1,27 @@
 <script setup>
 import { PhMapPin, PhPhone } from '@phosphor-icons/vue'
+import { computed, onMounted } from 'vue'
+import { DEFAULT_FOOTER_SECTION, useSectionsStore } from '@/stores/sections'
+
+const sectionsStore = useSectionsStore()
 const logoSrc = `${import.meta.env.BASE_URL}logo.png`
+
+onMounted(() => {
+  sectionsStore.fetchSections()
+})
+
+const footerData = computed(() => ({
+  ...DEFAULT_FOOTER_SECTION.data,
+  ...(sectionsStore.footerSection?.data || {}),
+}))
+
+const highlights = computed(() => {
+  const list = footerData.value.highlights
+  return Array.isArray(list) ? list.map((line) => String(line || '').trim()).filter(Boolean) : []
+})
+
+const phoneNumber = computed(() => String(footerData.value.phone || '').trim())
+const addressText = computed(() => String(footerData.value.address || '').trim())
 </script>
 
 <template>
@@ -15,23 +36,21 @@ const logoSrc = `${import.meta.env.BASE_URL}logo.png`
           <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-[#C99A3E]/40">
             <img :src="logoSrc" alt="شعار مكتبة دار القاضي" class="h-full w-full object-contain" />
           </div>
-          <div>
-            <span class="block text-base font-bold leading-snug sm:text-lg">أكبر مكتبة متخصصة في القانون في مصر… مكتبة القاضي!</span>
+          <div v-if="footerData.headline">
+            <span class="block text-base font-bold leading-snug sm:text-lg">{{ footerData.headline }}</span>
           </div>
         </div>
 
-        <ul class="mt-4 space-y-1 text-xs font-semibold text-[#C99A3E]/95 sm:text-sm">
-          <li>بتدور على كتاب قانوني معين؟</li>
-          <li>محتاج رسالة ماجستير أو دكتوراه؟</li>
-          <li>عايز مرجع موثوق يساعدك في دراستك أو شغلك القانوني؟</li>
+        <ul v-if="highlights.length > 0" class="mt-4 space-y-1 text-xs font-semibold text-[#C99A3E]/95 sm:text-sm">
+          <li v-for="(line, idx) in highlights" :key="`fh-${idx}`">{{ line }}</li>
         </ul>
 
-        <p class="mt-3 max-w-lg text-xs leading-relaxed text-white/80 sm:text-sm">
-          في مكتبة القاضي هتلاقي مجموعة مميزة من الكتب والمراجع القانونية، ورسائل الماجستير والدكتوراه، بخبرة تمتد لأكثر من 30 عامًا في خدمة القانون وأهله. 👨‍⚖️📚
+        <p v-if="footerData.description" class="mt-3 max-w-lg text-xs leading-relaxed text-white/80 sm:text-sm">
+          {{ footerData.description }}
         </p>
 
-        <p class="mt-2.5 text-xs font-bold text-white/95 sm:text-sm">
-          لأننا مؤمنين إن المرجع الصح… هو أول خطوة في طريق النجاح. ⚖️📖
+        <p v-if="footerData.tagline" class="mt-2.5 text-xs font-bold text-white/95 sm:text-sm">
+          {{ footerData.tagline }}
         </p>
       </div>
 
@@ -48,14 +67,14 @@ const logoSrc = `${import.meta.env.BASE_URL}logo.png`
       <div class="md:col-span-4">
         <h4 class="text-sm font-bold text-[#C99A3E]">التواصل والمقر</h4>
         <ul class="mt-3 space-y-2.5 text-sm text-white/80">
-          <li class="flex items-start gap-2">
+          <li v-if="addressText" class="flex items-start gap-2">
             <PhMapPin weight="fill" class="mt-0.5 shrink-0 text-[#C99A3E]" aria-hidden="true" />
-            <span>العنوان: 29 شارع عبد الخالق ثروت – وسط البلد – القاهرة</span>
+            <span>العنوان: {{ addressText }}</span>
           </li>
-          <li>
-            <a href="tel:01229619599" class="inline-flex items-center gap-2 transition-colors hover:text-white">
+          <li v-if="phoneNumber">
+            <a :href="`tel:${phoneNumber}`" class="inline-flex items-center gap-2 transition-colors hover:text-white">
               <PhPhone weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
-              <span>للتواصل: <span dir="ltr">01229619599</span></span>
+              <span>للتواصل: <span dir="ltr">{{ phoneNumber }}</span></span>
             </a>
           </li>
         </ul>
@@ -64,7 +83,7 @@ const logoSrc = `${import.meta.env.BASE_URL}logo.png`
 
     <div class="mx-auto mt-10 flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-white/60 sm:flex-row">
       <p>© 2026 <a href="https://wa.me/201122348365" target="_blank" rel="noopener noreferrer" class="font-semibold text-white/85 underline-offset-4 transition-colors hover:text-[#C99A3E] hover:underline">DY Solutions</a>. جميع الحقوق محفوظة.</p>
-      <p>طبعات محققة · تجليد فاخر · شحن لجميع المحافظات</p>
+      <p v-if="footerData.bottom_tagline">{{ footerData.bottom_tagline }}</p>
     </div>
   </footer>
 </template>

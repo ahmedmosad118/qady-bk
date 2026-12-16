@@ -17,6 +17,7 @@ class StoreSectionService
         'categories',
         'catalog',
         'about_inquiry',
+        'footer',
         'custom_cta',
         'custom_cards',
     ];
@@ -114,6 +115,9 @@ class StoreSectionService
         $types = array_column($normalized, 'type');
         if (! in_array('top_bar', $types, true)) {
             array_unshift($normalized, $this->defaultSections()[0]);
+        }
+        if (! in_array('footer', $types, true)) {
+            $normalized[] = $this->defaultFooterSection();
         }
 
         return $normalized;
@@ -230,6 +234,33 @@ class StoreSectionService
                     'form_title' => 'استفسر عن كتاب أو اطلب قائمة الإصدارات',
                     'show_inquiry_form' => true,
                 ],
+            ],
+            $this->defaultFooterSection(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function defaultFooterSection(): array
+    {
+        return [
+            'id' => 'footer',
+            'type' => 'footer',
+            'is_visible' => true,
+            'is_custom' => false,
+            'data' => [
+                'headline' => 'أكبر مكتبة متخصصة في القانون في مصر… مكتبة القاضي!',
+                'highlights' => [
+                    'بتدور على كتاب قانوني معين؟',
+                    'محتاج رسالة ماجستير أو دكتوراه؟',
+                    'عايز مرجع موثوق يساعدك في دراستك أو شغلك القانوني؟',
+                ],
+                'description' => 'في مكتبة القاضي هتلاقي مجموعة مميزة من الكتب والمراجع القانونية، ورسائل الماجستير والدكتوراه، بخبرة تمتد لأكثر من 30 عامًا في خدمة القانون وأهله. 👨‍⚖️📚',
+                'tagline' => 'لأننا مؤمنين إن المرجع الصح… هو أول خطوة في طريق النجاح. ⚖️📖',
+                'address' => '29 شارع عبد الخالق ثروت – وسط البلد – القاهرة',
+                'phone' => '01229619599',
+                'bottom_tagline' => 'طبعات محققة · تجليد فاخر · شحن لجميع المحافظات',
             ],
         ];
     }
