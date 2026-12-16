@@ -33,6 +33,7 @@ class StoreProductCategoryRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:150'],
             'is_active' => ['required', 'boolean'],
+            'show_in_shop' => ['sometimes', 'boolean'],
             'parent_id' => [
                 'nullable',
                 'integer',

@@ -32,6 +32,10 @@ class ProductCategoriesDataExport
             $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN));
         }
 
+        if (isset($filters['show_in_shop']) && $filters['show_in_shop'] !== '') {
+            $query->where('show_in_shop', filter_var($filters['show_in_shop'], FILTER_VALIDATE_BOOLEAN));
+        }
+
         if (($filters['scope'] ?? null) === 'top') {
             $query->whereNull('parent_id');
         } elseif (($filters['scope'] ?? null) === 'sub') {
@@ -43,17 +47,20 @@ class ProductCategoriesDataExport
             ->orderBy('name')
             ->get();
 
+        $yesLabel = (string) __('excel.options.yes', [], $locale);
+        $noLabel = (string) __('excel.options.no', [], $locale);
         $activeLabel = (string) __('excel.options.active', [], $locale);
         $inactiveLabel = (string) __('excel.options.inactive', [], $locale);
         $mainCategoryLabel = (string) __('excel.options.main_category', [], $locale);
 
-        $rows = $categories->toBase()->map(static function (ProductCategory $category) use ($activeLabel, $inactiveLabel, $mainCategoryLabel): array {
+        $rows = $categories->toBase()->map(static function (ProductCategory $category) use ($yesLabel, $noLabel, $activeLabel, $inactiveLabel, $mainCategoryLabel): array {
             /** @var ProductCategory|null $parent */
             $parent = $category->parent;
 
             return [
                 ExcelSheetStyler::sanitizeText($category->name),
                 $parent ? ExcelSheetStyler::sanitizeText($parent->name) : $mainCategoryLabel,
+                $category->show_in_shop ? $yesLabel : $noLabel,
                 $category->is_active ? $activeLabel : $inactiveLabel,
                 (int) $category->products_count,
             ];
@@ -62,6 +69,7 @@ class ProductCategoriesDataExport
         $headings = [
             (string) __('excel.product_categories.columns.name', [], $locale),
             (string) __('excel.product_categories.columns.parent', [], $locale),
+            (string) __('excel.product_categories.columns.show_in_shop', [], $locale),
             (string) __('excel.product_categories.columns.is_active', [], $locale),
             (string) __('excel.product_categories.columns.products_count', [], $locale),
         ];

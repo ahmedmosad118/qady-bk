@@ -29,6 +29,10 @@ class ProductCategoriesTemplateExport implements FromCollection, WithEvents, Wit
                 'ar' => (string) __('excel.product_categories.columns.parent', [], 'ar'),
                 'en' => (string) __('excel.product_categories.columns.parent', [], 'en'),
             ],
+            'show_in_shop' => [
+                'ar' => (string) __('excel.product_categories.columns.show_in_shop', [], 'ar'),
+                'en' => (string) __('excel.product_categories.columns.show_in_shop', [], 'en'),
+            ],
             'is_active' => [
                 'ar' => (string) __('excel.product_categories.columns.is_active', [], 'ar'),
                 'en' => (string) __('excel.product_categories.columns.is_active', [], 'en'),
@@ -75,6 +79,8 @@ class ProductCategoriesTemplateExport implements FromCollection, WithEvents, Wit
                     ->values()
                     ->all();
 
+                $yesLabel = (string) __('excel.options.yes', [], $this->locale);
+                $noLabel = (string) __('excel.options.no', [], $this->locale);
                 $activeLabel = (string) __('excel.options.active', [], $this->locale);
                 $inactiveLabel = (string) __('excel.options.inactive', [], $this->locale);
                 $headings = self::columnHeadings();
@@ -91,6 +97,13 @@ class ProductCategoriesTemplateExport implements FromCollection, WithEvents, Wit
                         'type' => 'dropdown',
                         'options' => $parentNames,
                         'default' => null,
+                    ],
+                    [
+                        'heading' => $headings['show_in_shop'][$this->locale] ?? $headings['show_in_shop']['en'],
+                        'width' => 18,
+                        'type' => 'dropdown',
+                        'options' => [$yesLabel, $noLabel],
+                        'default' => $noLabel,
                     ],
                     [
                         'heading' => $headings['is_active'][$this->locale] ?? $headings['is_active']['en'],

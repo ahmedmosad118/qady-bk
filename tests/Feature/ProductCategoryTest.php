@@ -630,4 +630,69 @@ class ProductCategoryTest extends TestCase
             'account_type_id' => $otherIncomeType->id,
         ])->assertUnprocessable()->assertJsonValidationErrors(['account_type_id']);
     }
+
+    public function test_show_in_shop_defaults_to_false_and_can_be_toggled_on_create_and_update(): void
+    {
+        $this->actingUser();
+
+        $defaultCategory = $this->postJson('/api/product-categories', [
+            'name' => 'قسم مخفي افتراضياً',
+            'is_active' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.show_in_shop', false)
+            ->json('data');
+
+        $visibleCategory = $this->postJson('/api/product-categories', [
+            'name' => 'قسم ظاهر بالمتجر',
+            'is_active' => true,
+            'show_in_shop' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.show_in_shop', true)
+            ->json('data');
+
+        $this->putJson("/api/product-categories/{$visibleCategory['id']}", [
+            'name' => $visibleCategory['name'],
+            'is_active' => true,
+            'show_in_shop' => false,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.show_in_shop', false);
+
+        $this->putJson("/api/product-categories/{$defaultCategory['id']}", [
+            'name' => $defaultCategory['name'],
+            'is_active' => true,
+            'show_in_shop' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.show_in_shop', true);
+
+        $this->getJson('/api/product-categories')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $defaultCategory['id'],
+                'show_in_shop' => true,
+            ])
+            ->assertJsonFragment([
+                'id' => $visibleCategory['id'],
+                'show_in_shop' => false,
+            ]);
+
+        $this->postJson('/api/product-categories', [
+            'name' => 'قسم بقيمة غير صالحة',
+            'is_active' => true,
+            'show_in_shop' => 'not-a-boolean',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['show_in_shop']);
+    }
+
+    public function test_visible_in_shop_scope_requires_active_and_show_in_shop(): void
+    {
+        $visibleActive = ProductCategory::factory()->visibleInShop()->create(['is_active' => true]);
+        ProductCategory::factory()->visibleInShop()->inactive()->create();
+        ProductCategory::factory()->create(['is_active' => true, 'show_in_shop' => false]);
+
+        $scopedIds = ProductCategory::query()->visibleInShop()->pluck('id')->all();
+        $this->assertSame([$visibleActive->id], $scopedIds);
+    }
 }

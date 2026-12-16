@@ -7,12 +7,14 @@ import ToastNotification from '@/components/ToastNotification.vue'
 import { apiRequest } from '@/services/apiClient'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
+import { useSectionsStore } from '@/stores/sections'
 import { useUiStore } from '@/stores/ui'
 import ComingSoonView from '@/views/ComingSoonView.vue'
 
 const ui = useUiStore()
 const catalog = useCatalogStore()
 const auth = useAuthStore()
+const sectionsStore = useSectionsStore()
 
 const statusReady = ref(false)
 const storeStatus = reactive({
@@ -43,6 +45,8 @@ onMounted(async () => {
   if (!isBlockedMode.value) {
     auth.initializeSession()
     catalog.fetchBooks()
+    sectionsStore.fetchSections()
+    sectionsStore.fetchHomeSections()
   }
 })
 </script>

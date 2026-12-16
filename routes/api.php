@@ -44,6 +44,7 @@ use App\Http\Controllers\Api\Store\ShippingCollectionReportController;
 use App\Http\Controllers\Api\Store\ShippingCompanyController;
 use App\Http\Controllers\Api\Store\ShippingRemittanceController;
 use App\Http\Controllers\Api\Store\StoreCatalogController;
+use App\Http\Controllers\Api\Store\StoreHomeSectionController;
 use App\Http\Controllers\Api\Store\StoreNotificationSettingController;
 use App\Http\Controllers\Api\Store\StoreOrderController;
 use App\Http\Controllers\Api\Store\StoreSectionController;
@@ -72,6 +73,7 @@ Route::get('/orders', [StoreOrderController::class, 'myOrders'])->middleware(['a
 Route::prefix('store')->group(function () {
     Route::get('/status', [StoreStatusController::class, 'publicStatus']);
     Route::get('/sections', [StoreSectionController::class, 'publicIndex']);
+    Route::get('/home-sections', [StoreHomeSectionController::class, 'publicIndex']);
     Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('/auth/forgot-password', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
@@ -392,6 +394,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/store/settings/status', [StoreStatusController::class, 'update']);
     Route::get('/store/settings/sections', [StoreSectionController::class, 'index']);
     Route::put('/store/settings/sections', [StoreSectionController::class, 'update']);
+    Route::get('/store/settings/home-sections', [StoreHomeSectionController::class, 'index']);
+    Route::post('/store/settings/home-sections', [StoreHomeSectionController::class, 'store']);
+    Route::put('/store/settings/home-sections/reorder', [StoreHomeSectionController::class, 'reorder']);
+    Route::put('/store/settings/home-sections/{section}', [StoreHomeSectionController::class, 'update'])->whereNumber('section');
+    Route::patch('/store/settings/home-sections/{section}/toggle', [StoreHomeSectionController::class, 'toggle'])->whereNumber('section');
+    Route::delete('/store/settings/home-sections/{section}', [StoreHomeSectionController::class, 'destroy'])->whereNumber('section');
     Route::get('/store/settings/notifications', [StoreNotificationSettingController::class, 'show']);
     Route::put('/store/settings/notifications', [StoreNotificationSettingController::class, 'update']);
 

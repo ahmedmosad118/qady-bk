@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Store\StoreOrderStatus;
 use App\Models\Concerns\LogsModelActivity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -224,6 +225,41 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * Order products by total demand (valid storefront order quantities + net POS sold quantities),
+     * falling back to newest product ID on ties.
+     */
+    public function scopeOrderByDemand(Builder $query): Builder
+    {
+        $storeDemandSub = StoreOrderItem::query()
+            ->join('store_orders', 'store_orders.id', '=', 'store_order_items.store_order_id')
+            ->whereNull('store_orders.deleted_at')
+            ->whereNotIn('store_orders.status', [
+                StoreOrderStatus::Cancelled->value,
+                StoreOrderStatus::Returned->value,
+            ])
+            ->whereNotNull('store_order_items.product_id')
+            ->groupBy('store_order_items.product_id')
+            ->selectRaw('store_order_items.product_id, COALESCE(SUM(store_order_items.qty), 0) as store_qty');
+
+        $posSalesSub = PosSaleItem::query()
+            ->groupBy('product_id')
+            ->selectRaw('product_id, COALESCE(SUM(quantity), 0) as pos_qty');
+
+        $posReturnsSub = PosReturnItem::query()
+            ->groupBy('product_id')
+            ->selectRaw('product_id, COALESCE(SUM(quantity), 0) as return_qty');
+
+        return $query
+            ->leftJoinSub($storeDemandSub, 'store_demand', 'store_demand.product_id', '=', 'products.id')
+            ->leftJoinSub($posSalesSub, 'pos_demand', 'pos_demand.product_id', '=', 'products.id')
+            ->leftJoinSub($posReturnsSub, 'pos_returns', 'pos_returns.product_id', '=', 'products.id')
+            ->orderByRaw(
+                '(COALESCE(store_demand.store_qty, 0) + CASE WHEN COALESCE(pos_demand.pos_qty, 0) - COALESCE(pos_returns.return_qty, 0) > 0 THEN COALESCE(pos_demand.pos_qty, 0) - COALESCE(pos_returns.return_qty, 0) ELSE 0 END) desc'
+            )
+            ->orderByDesc('products.id');
+    }
+
+    /**
      * Books manually chosen to show as "you may also like" for this book, in their chosen order.
      */
     public function relatedProducts(): BelongsToMany
@@ -288,6 +324,14 @@ class Product extends Model implements HasMedia
     public function purchaseInvoiceItems(): HasMany
     {
         return $this->hasMany(PurchaseInvoiceItem::class, 'product_id');
+    }
+
+    /**
+     * Storefront order items associated with this product.
+     */
+    public function storeOrderItems(): HasMany
+    {
+        return $this->hasMany(StoreOrderItem::class, 'product_id');
     }
 
     protected static function booted(): void

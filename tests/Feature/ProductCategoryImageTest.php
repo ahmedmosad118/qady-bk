@@ -23,11 +23,12 @@ class ProductCategoryImageTest extends TestCase
         $this->actingAsSuperAdmin();
     }
 
-    private function storeCategoryWithImage(string $name = 'فقه'): ProductCategory
+    private function storeCategoryWithImage(string $name = 'فقه', bool $showInShop = false): ProductCategory
     {
         $this->post('/api/product-categories', [
             'name' => $name,
             'is_active' => '1',
+            'show_in_shop' => $showInShop ? '1' : '0',
             'image' => UploadedFile::fake()->image('cover.jpg', 800, 600),
         ], ['Accept' => 'application/json'])->assertCreated();
 
@@ -143,14 +144,15 @@ class ProductCategoryImageTest extends TestCase
 
     public function test_storefront_categories_return_webp_image_urls_for_parents_and_children(): void
     {
-        $parent = $this->storeCategoryWithImage('قانون');
+        $parent = $this->storeCategoryWithImage('قانون', true);
         $this->post('/api/product-categories', [
             'name' => 'مدني',
             'parent_id' => $parent->id,
             'is_active' => '1',
+            'show_in_shop' => '1',
             'image' => UploadedFile::fake()->image('child.jpg'),
         ], ['Accept' => 'application/json'])->assertCreated();
-        ProductCategory::factory()->create(['name' => 'جنائي', 'parent_id' => $parent->id]);
+        ProductCategory::factory()->visibleInShop()->create(['name' => 'جنائي', 'parent_id' => $parent->id]);
 
         $response = $this->getJson('/api/store/categories')->assertOk();
 

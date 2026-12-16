@@ -67,6 +67,7 @@ return [
         'columns' => [
             'name' => 'اسم القسم',
             'parent' => 'القسم الأب',
+            'show_in_shop' => 'يظهر في المتجر',
             'is_active' => 'الحالة',
             'products_count' => 'عدد المنتجات',
         ],

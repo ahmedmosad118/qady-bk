@@ -21,6 +21,7 @@ class ProductCategoryFactory extends Factory
             'name' => fake()->unique()->words(2, true),
             'parent_id' => null,
             'is_active' => true,
+            'show_in_shop' => false,
         ];
     }
 
@@ -41,6 +42,16 @@ class ProductCategoryFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'is_active' => false,
+        ]);
+    }
+
+    /**
+     * A category visible in the online shop.
+     */
+    public function visibleInShop(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'show_in_shop' => true,
         ]);
     }
 }

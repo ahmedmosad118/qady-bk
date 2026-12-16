@@ -64,7 +64,7 @@ class ProductCategoriesDataImport
     /**
      * @param  list<array<int, mixed>>  $dataRows
      * @param  array<string, int>  $map
-     * @return list<array{rowNumber: int, name: ?string, parentName: ?string, isActive: ?bool}>
+     * @return list<array{rowNumber: int, name: ?string, parentName: ?string, isActive: bool, showInShop: bool}>
      */
     private function parseRows(array $dataRows, array $map, int $columnCount, string $locale): array
     {
@@ -72,6 +72,7 @@ class ProductCategoriesDataImport
         $parsed = [];
 
         $nameFieldLabel = (string) __('excel.product_categories.columns.name', [], $locale);
+        $showInShopFieldLabel = (string) __('excel.product_categories.columns.show_in_shop', [], $locale);
         $statusFieldLabel = (string) __('excel.product_categories.columns.is_active', [], $locale);
 
         foreach ($dataRows as $offset => $row) {
@@ -83,6 +84,7 @@ class ProductCategoriesDataImport
 
             $name = ExcelTabularHelper::normalizeCell($row[$map['name']] ?? null);
             $parentName = ExcelTabularHelper::normalizeCell($row[$map['parent']] ?? null);
+            $shopRaw = ExcelTabularHelper::normalizeCell($row[$map['show_in_shop']] ?? null);
             $statusRaw = ExcelTabularHelper::normalizeCell($row[$map['is_active']] ?? null);
 
             if ($parentName !== null && in_array($parentName, [
@@ -104,6 +106,20 @@ class ProductCategoriesDataImport
                     (string) __('excel.messages.max_length', ['field' => $nameFieldLabel, 'max' => 150], $locale),
                     $locale
                 );
+            }
+
+            $showInShop = false;
+            if ($shopRaw !== null) {
+                $parsedShop = ExcelTabularHelper::parseBoolean($shopRaw, 'excel.options.yes', 'excel.options.no');
+                if ($parsedShop === null) {
+                    $this->errors[] = ExcelTabularHelper::formatRowError(
+                        $rowNumber,
+                        (string) __('excel.messages.invalid_boolean', ['field' => $showInShopFieldLabel], $locale),
+                        $locale
+                    );
+                } else {
+                    $showInShop = $parsedShop;
+                }
             }
 
             $isActive = ExcelTabularHelper::parseBoolean(
@@ -139,6 +155,7 @@ class ProductCategoriesDataImport
                 'name' => $name,
                 'parentName' => $parentName,
                 'isActive' => $isActive ?? true,
+                'showInShop' => $showInShop,
             ];
         }
 
@@ -146,8 +163,8 @@ class ProductCategoriesDataImport
     }
 
     /**
-     * @param  list<array{rowNumber: int, name: ?string, parentName: ?string, isActive: bool}>  $parsedRows
-     * @return list<array{name: string, parent_id: ?int, in_file_parent: ?string, is_active: bool}>
+     * @param  list<array{rowNumber: int, name: ?string, parentName: ?string, isActive: bool, showInShop: bool}>  $parsedRows
+     * @return list<array{name: string, parent_id: ?int, in_file_parent: ?string, is_active: bool, show_in_shop: bool}>
      */
     private function validateRows(array $parsedRows, string $locale): array
     {
@@ -261,6 +278,7 @@ class ProductCategoriesDataImport
                 'parent_id' => $dbParentId,
                 'in_file_parent' => $inFileParent,
                 'is_active' => $row['isActive'],
+                'show_in_shop' => $row['showInShop'],
             ];
         }
 
@@ -268,7 +286,7 @@ class ProductCategoriesDataImport
     }
 
     /**
-     * @param  list<array{name: string, parent_id: ?int, in_file_parent: ?string, is_active: bool}>  $rows
+     * @param  list<array{name: string, parent_id: ?int, in_file_parent: ?string, is_active: bool, show_in_shop: bool}>  $rows
      */
     private function persistRows(array $rows): void
     {
@@ -283,6 +301,7 @@ class ProductCategoriesDataImport
                         'name' => $row['name'],
                         'parent_id' => null,
                         'is_active' => $row['is_active'],
+                        'show_in_shop' => $row['show_in_shop'],
                         'created_at' => $now,
                         'updated_at' => $now,
                     ];
@@ -322,6 +341,7 @@ class ProductCategoriesDataImport
                     'name' => $row['name'],
                     'parent_id' => $parentId,
                     'is_active' => $row['is_active'],
+                    'show_in_shop' => $row['show_in_shop'],
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];

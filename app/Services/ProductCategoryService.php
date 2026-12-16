@@ -69,6 +69,8 @@ class ProductCategoryService
                 'income_account'
             );
 
+            $data['show_in_shop'] = (bool) ($data['show_in_shop'] ?? false);
+
             $category = ProductCategory::create($data);
             $this->applyImage($category, $image, $removeImage);
 

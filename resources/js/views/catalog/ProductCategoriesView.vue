@@ -70,6 +70,28 @@
             </div>
           </div>
 
+          <!-- Online Shop visibility -->
+          <div>
+            <label class="mb-2 block text-xs font-bold text-[var(--muted)]">{{ $t('productCategories.shopFilter') }}</label>
+            <div class="flex flex-wrap gap-2">
+              <FilterChip
+                :label="$t('productCategories.shopAll')"
+                :active="shopFilter === 'all'"
+                @click="shopFilter = 'all'"
+              />
+              <FilterChip
+                :label="$t('productCategories.shopVisible')"
+                :active="shopFilter === 'visible'"
+                @click="shopFilter = 'visible'"
+              />
+              <FilterChip
+                :label="$t('productCategories.shopHidden')"
+                :active="shopFilter === 'hidden'"
+                @click="shopFilter = 'hidden'"
+              />
+            </div>
+          </div>
+
           <!-- Scope -->
           <div>
             <label class="mb-1.5 block text-xs font-bold text-[var(--muted)]">{{ $t('productCategories.nameCol') }}</label>
@@ -138,6 +160,9 @@
               <th scope="col" class="hidden px-4 py-3.5 text-start sm:table-cell">
                 {{ $t('productCategories.parentCol') }}
               </th>
+              <th scope="col" class="hidden px-4 py-3.5 text-center lg:table-cell">
+                {{ $t('productCategories.shopCol') }}
+              </th>
               <th scope="col" class="px-4 py-3.5 text-center">
                 {{ $t('productCategories.statusCol') }}
               </th>
@@ -149,7 +174,7 @@
 
           <tbody v-if="loading" aria-busy="true">
             <tr v-for="n in 5" :key="n" class="border-t border-[var(--border)]">
-              <td colspan="5" class="px-4 py-4">
+              <td colspan="6" class="px-4 py-4">
                 <div class="h-4 w-48 animate-pulse rounded bg-[var(--bg)]"></div>
               </td>
             </tr>
@@ -191,6 +216,22 @@
               <td class="hidden px-4 py-3.5 sm:table-cell">
                 <span v-if="category.parent_name" class="text-sm text-[var(--muted)]">{{ category.parent_name }}</span>
                 <span v-else class="text-sm text-[var(--muted)]">{{ $t('productCategories.noParent') }}</span>
+              </td>
+
+              <td class="hidden px-4 py-3.5 text-center lg:table-cell">
+                <span
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-full border"
+                  :class="
+                    category.show_in_shop
+                      ? 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+                  "
+                  :title="category.show_in_shop ? $t('productCategories.shopVisible') : $t('productCategories.shopHidden')"
+                  :aria-label="category.show_in_shop ? $t('productCategories.shopVisible') : $t('productCategories.shopHidden')"
+                >
+                  <Check v-if="category.show_in_shop" class="h-4 w-4" aria-hidden="true" />
+                  <X v-else class="h-4 w-4" aria-hidden="true" />
+                </span>
               </td>
 
               <td class="px-4 py-3.5 text-center">
@@ -355,6 +396,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   AlertCircle,
+  Check,
   ChevronDown,
   FileSpreadsheet,
   FolderTree,
@@ -363,6 +405,7 @@ import {
   RotateCw,
   SearchX,
   Trash2,
+  X,
 } from 'lucide-vue-next';
 import api from '../../services/api';
 import alertService from '../../services/alert';
@@ -391,6 +434,7 @@ const loadError = ref('');
 
 const search = ref('');
 const statusFilter = ref('all');
+const shopFilter = ref('all');
 const scopeFilter = ref('all');
 const selectedIds = ref([]);
 
@@ -447,6 +491,7 @@ const canExportCategories = computed(() => authStore.hasPermission('product_cate
 const exportParams = computed(() => ({
   search: search.value.trim() || undefined,
   is_active: statusFilter.value === 'all' ? undefined : statusFilter.value === 'active',
+  show_in_shop: shopFilter.value === 'all' ? undefined : shopFilter.value === 'visible',
   scope: scopeFilter.value !== 'all' ? scopeFilter.value : undefined,
 }));
 
@@ -481,6 +526,9 @@ const filteredRows = computed(() => {
     if (statusFilter.value === 'active' && !row.is_active) return false;
     if (statusFilter.value === 'inactive' && row.is_active) return false;
 
+    if (shopFilter.value === 'visible' && !row.show_in_shop) return false;
+    if (shopFilter.value === 'hidden' && row.show_in_shop) return false;
+
     if (scopeFilter.value === 'top' && row.level !== 0) return false;
     if (scopeFilter.value === 'sub' && row.level !== 1) return false;
 
@@ -491,6 +539,7 @@ const filteredRows = computed(() => {
 const activeFiltersCount = computed(() => {
   let count = 0;
   if (statusFilter.value !== 'all') count++;
+  if (shopFilter.value !== 'all') count++;
   if (scopeFilter.value !== 'all') count++;
   return count;
 });
@@ -594,7 +643,8 @@ const schema = computed(() => ({
       fetchOptions: fetchIncomeAccountOptions,
       selectedOptionData: selectedIncomeAccountOption.value,
     },
-    { name: 'is_active', label: 'productCategories.fields.isActive', type: 'boolean', col: 12, default: true },
+    { name: 'is_active', label: 'productCategories.fields.isActive', type: 'boolean', col: 6, default: true },
+    { name: 'show_in_shop', label: 'productCategories.fields.showInShop', type: 'boolean', col: 6, default: false },
   ],
 }));
 
@@ -646,6 +696,7 @@ const openCreate = () => {
     stock_input_account_id: null,
     income_account_id: null,
     is_active: true,
+    show_in_shop: false,
     image: null,
     image_url: null,
     remove_image: false,
@@ -664,6 +715,7 @@ const openEdit = (category) => {
     stock_input_account_id: category.stock_input_account_id ?? null,
     income_account_id: category.income_account_id ?? null,
     is_active: !!category.is_active,
+    show_in_shop: !!category.show_in_shop,
     image: null,
     image_url: category.image_url ?? null,
     remove_image: false,
@@ -778,6 +830,7 @@ const deleteSelected = async () => {
 const resetFilters = () => {
   search.value = '';
   statusFilter.value = 'all';
+  shopFilter.value = 'all';
   scopeFilter.value = 'all';
 };
 

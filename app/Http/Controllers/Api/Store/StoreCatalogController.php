@@ -19,18 +19,18 @@ class StoreCatalogController extends Controller
     ) {}
 
     /**
-     * Public storefront parent categories with active subcategories and visible book counts.
+     * Public storefront parent categories (active + show_in_shop = true) with shop-visible subcategories and visible book counts.
      * Supports optional pagination via ?page= and ?per_page= while preserving the full list when omitted.
      */
     public function categories(Request $request): JsonResponse
     {
         $query = ProductCategory::query()
-            ->active()
+            ->visibleInShop()
             ->whereNull('parent_id')
             ->with([
                 'media',
                 'children' => fn ($q) => $q
-                    ->active()
+                    ->visibleInShop()
                     ->with('media')
                     ->withCount(['products as books_count' => fn ($pq) => $pq->visibleInShop()])
                     ->orderBy('name'),
@@ -81,19 +81,32 @@ class StoreCatalogController extends Controller
         $sort = (string) $request->query('sort', 'featured');
 
         $query = Product::query()
+            ->select('products.*')
             ->visibleInShop()
             ->with(['category.parent', 'media'])
             ->withStoreAvailableQuantity();
 
         if ($categoryId > 0) {
-            $childIds = ProductCategory::query()
-                ->active()
-                ->where('parent_id', $categoryId)
-                ->pluck('id')
-                ->all();
+            $category = ProductCategory::query()
+                ->visibleInShop()
+                ->where(function ($q): void {
+                    $q->whereNull('parent_id')
+                        ->orWhereHas('parent', fn ($pq) => $pq->visibleInShop());
+                })
+                ->find($categoryId);
 
-            $categoryIds = array_merge([$categoryId], $childIds);
-            $query->whereIn('category_id', $categoryIds);
+            if ($category === null) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $childIds = ProductCategory::query()
+                    ->visibleInShop()
+                    ->where('parent_id', $category->id)
+                    ->pluck('id')
+                    ->all();
+
+                $categoryIds = array_merge([$category->id], $childIds);
+                $query->whereIn('category_id', $categoryIds);
+            }
         }
 
         if ($search !== '') {
@@ -115,10 +128,10 @@ class StoreCatalogController extends Controller
         }
 
         match ($sort) {
-            'newest' => $query->orderByDesc('publication_year')->orderByDesc('id'),
-            'price-asc' => $query->orderByRaw('COALESCE(discount_price, selling_price) asc'),
-            'price-desc' => $query->orderByRaw('COALESCE(discount_price, selling_price) desc'),
-            default => $query->orderByDesc('id'),
+            'newest' => $query->orderByDesc('publication_year')->orderByDesc('products.id'),
+            'price-asc' => $query->orderByRaw('COALESCE(discount_price, selling_price) asc')->orderByDesc('products.id'),
+            'price-desc' => $query->orderByRaw('COALESCE(discount_price, selling_price) desc')->orderByDesc('products.id'),
+            default => $query->orderByDemand(),
         };
 
         if ($request->has('page') || $request->has('per_page')) {

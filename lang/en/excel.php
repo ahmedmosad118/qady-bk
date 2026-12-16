@@ -67,6 +67,7 @@ return [
         'columns' => [
             'name' => 'Category Name',
             'parent' => 'Parent Category',
+            'show_in_shop' => 'Show in Shop',
             'is_active' => 'Status',
             'products_count' => 'Products Count',
         ],

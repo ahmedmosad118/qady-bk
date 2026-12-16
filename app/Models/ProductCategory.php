@@ -17,7 +17,7 @@ use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
-#[Fillable(['name', 'parent_id', 'stock_input_account_id', 'income_account_id', 'is_active'])]
+#[Fillable(['name', 'parent_id', 'stock_input_account_id', 'income_account_id', 'is_active', 'show_in_shop'])]
 #[Hidden(['media'])]
 class ProductCategory extends Model implements HasMedia
 {
@@ -50,6 +50,7 @@ class ProductCategory extends Model implements HasMedia
             'stock_input_account_id' => 'integer',
             'income_account_id' => 'integer',
             'is_active' => 'boolean',
+            'show_in_shop' => 'boolean',
         ];
     }
 
@@ -148,5 +149,13 @@ class ProductCategory extends Model implements HasMedia
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);
+    }
+
+    /**
+     * Scope to categories visible in the online shop.
+     */
+    public function scopeVisibleInShop(Builder $query): Builder
+    {
+        return $query->where('is_active', true)->where('show_in_shop', true);
     }
 }
