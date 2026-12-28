@@ -646,6 +646,13 @@ async function handleSubmitOrder() {
               >
                 {{ submitting ? 'جارٍ تأكيد الطلب...' : 'تأكيد الطلب' }}
               </button>
+
+              <p class="mt-3 text-center text-[11px] leading-relaxed" style="color: var(--muted);">
+                جميع الأسعار بالجنيه المصري (EGP). بإتمام الطلب فإنك توافق على
+                <RouterLink to="/terms-and-conditions" class="font-bold text-[#9E1B32] hover:underline">الشروط والأحكام</RouterLink>
+                و
+                <RouterLink to="/refund-policy" class="font-bold text-[#9E1B32] hover:underline">سياسة الاستبدال والاسترجاع</RouterLink>.
+              </p>
             </div>
           </aside>
         </div>

@@ -44,9 +44,11 @@ use App\Http\Controllers\Api\Store\ShippingCollectionReportController;
 use App\Http\Controllers\Api\Store\ShippingCompanyController;
 use App\Http\Controllers\Api\Store\ShippingRemittanceController;
 use App\Http\Controllers\Api\Store\StoreCatalogController;
+use App\Http\Controllers\Api\Store\StoreContactMessageController;
 use App\Http\Controllers\Api\Store\StoreHomeSectionController;
 use App\Http\Controllers\Api\Store\StoreNotificationSettingController;
 use App\Http\Controllers\Api\Store\StoreOrderController;
+use App\Http\Controllers\Api\Store\StorePageController;
 use App\Http\Controllers\Api\Store\StoreSectionController;
 use App\Http\Controllers\Api\Store\StoreStatusController;
 use App\Http\Controllers\Api\UserController;
@@ -74,6 +76,9 @@ Route::prefix('store')->group(function () {
     Route::get('/status', [StoreStatusController::class, 'publicStatus']);
     Route::get('/sections', [StoreSectionController::class, 'publicIndex']);
     Route::get('/home-sections', [StoreHomeSectionController::class, 'publicIndex']);
+    Route::get('/pages', [StorePageController::class, 'publicIndex']);
+    Route::get('/pages/{slug}', [StorePageController::class, 'publicShow'])->where('slug', '[a-z0-9-]+');
+    Route::post('/contact-messages', [StoreContactMessageController::class, 'store'])->middleware('throttle:10,1');
     Route::post('/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('/auth/forgot-password', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
@@ -405,6 +410,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/store/settings/home-sections/{section}', [StoreHomeSectionController::class, 'destroy'])->whereNumber('section');
     Route::get('/store/settings/notifications', [StoreNotificationSettingController::class, 'show']);
     Route::put('/store/settings/notifications', [StoreNotificationSettingController::class, 'update']);
+    Route::get('/store/settings/pages', [StorePageController::class, 'index']);
+    Route::put('/store/settings/pages', [StorePageController::class, 'update']);
+    Route::get('/store/contact-messages', [StoreContactMessageController::class, 'index']);
+    Route::patch('/store/contact-messages/{contactMessage}', [StoreContactMessageController::class, 'update'])->whereNumber('contactMessage');
+    Route::delete('/store/contact-messages/{contactMessage}', [StoreContactMessageController::class, 'destroy'])->whereNumber('contactMessage');
 
     // Central Email Delivery Logs & Retries
     Route::get('/email-logs', [EmailLogController::class, 'index']);

@@ -137,8 +137,28 @@ export const navigation = [
     icon: Globe,
     sections: [
       {
+        label: 'nav.storeOrdersSection',
         items: [
-          { label: 'nav.storeManagement', to: '/store-management', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.ordersTab', to: '/store-management?tab=orders', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.governoratesTab', to: '/store-management?tab=governorates', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.couponsTab', to: '/store-management?tab=coupons', permission: ['governorates.view', 'coupons.view'] },
+        ],
+      },
+      {
+        label: 'nav.storeShippingSection',
+        items: [
+          { label: 'storeManagement.shippingCompaniesTab', to: '/store-management?tab=shippingCompanies', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.shippingRemittancesTab', to: '/store-management?tab=shippingRemittances', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.shippingReportsTab', to: '/store-management?tab=shippingReports', permission: ['governorates.view', 'coupons.view'] },
+        ],
+      },
+      {
+        label: 'nav.storeWebsiteSection',
+        items: [
+          { label: 'storeManagement.sectionsTab', to: '/store-management?tab=sections', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.pagesTab', to: '/store-management?tab=pages', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.contactMessagesTab', to: '/store-management?tab=contactMessages', permission: ['governorates.view', 'coupons.view'] },
+          { label: 'storeManagement.statusTab', to: '/store-management?tab=status', permission: ['governorates.view', 'coupons.view'] },
         ],
       },
     ],

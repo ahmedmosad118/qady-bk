@@ -1,13 +1,16 @@
 <script setup>
-import { PhMapPin, PhPhone } from '@phosphor-icons/vue'
+import { PhEnvelopeSimple, PhMapPin, PhPhone } from '@phosphor-icons/vue'
 import { computed, onMounted } from 'vue'
+import { usePagesStore } from '@/stores/pages'
 import { DEFAULT_FOOTER_SECTION, useSectionsStore } from '@/stores/sections'
 
 const sectionsStore = useSectionsStore()
+const pagesStore = usePagesStore()
 const logoSrc = `${import.meta.env.BASE_URL}logo.png`
 
 onMounted(() => {
   sectionsStore.fetchSections()
+  pagesStore.fetchPages()
 })
 
 const footerData = computed(() => ({
@@ -20,8 +23,15 @@ const highlights = computed(() => {
   return Array.isArray(list) ? list.map((line) => String(line || '').trim()).filter(Boolean) : []
 })
 
-const phoneNumber = computed(() => String(footerData.value.phone || '').trim())
-const addressText = computed(() => String(footerData.value.address || '').trim())
+const phoneNumber = computed(() =>
+  String(pagesStore.contact?.phone || footerData.value.phone || '').trim(),
+)
+const addressText = computed(() =>
+  String(pagesStore.contact?.address || footerData.value.address || '').trim(),
+)
+const emailAddress = computed(() =>
+  String(pagesStore.contact?.email || '').trim(),
+)
 </script>
 
 <template>
@@ -31,7 +41,7 @@ const addressText = computed(() => String(footerData.value.address || '').trim()
     style="border-color: var(--rule); background-color: #162133; color: #FAF8F4;"
   >
     <div class="mx-auto grid max-w-7xl gap-8 md:grid-cols-12">
-      <div class="md:col-span-5">
+      <div class="md:col-span-4">
         <div class="flex items-center gap-3">
           <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-[#C99A3E]/40">
             <img :src="logoSrc" alt="شعار مكتبة دار القاضي" class="h-full w-full object-contain" />
@@ -54,27 +64,49 @@ const addressText = computed(() => String(footerData.value.address || '').trim()
         </p>
       </div>
 
-      <div class="md:col-span-3">
+      <div class="md:col-span-2">
         <h4 class="text-sm font-bold text-[#C99A3E]">روابط سريعة</h4>
         <ul class="mt-3 space-y-2 text-sm text-white/80">
           <li><RouterLink to="/#categories" class="transition-colors hover:text-white">الأقسام القانونية</RouterLink></li>
           <li><RouterLink :to="{ name: 'category' }" class="transition-colors hover:text-white">الفهرس الكامل</RouterLink></li>
-          <li><RouterLink :to="{ path: '/', hash: '#about' }" class="transition-colors hover:text-white">عن المكتبة</RouterLink></li>
+          <li><RouterLink to="/about-us" class="transition-colors hover:text-white">عن المكتبة</RouterLink></li>
+          <li><RouterLink to="/contact-us" class="transition-colors hover:text-white">تواصل معنا</RouterLink></li>
           <li><RouterLink to="/auth" class="transition-colors hover:text-[#C99A3E]">حسابي / تسجيل الدخول</RouterLink></li>
         </ul>
       </div>
 
-      <div class="md:col-span-4">
+      <div class="md:col-span-3">
+        <h4 class="text-sm font-bold text-[#C99A3E]">السياسات والأحكام</h4>
+        <ul class="mt-3 space-y-2 text-sm text-white/80">
+          <li><RouterLink to="/terms-and-conditions" class="transition-colors hover:text-white">الشروط والأحكام</RouterLink></li>
+          <li><RouterLink to="/delivery-policy" class="transition-colors hover:text-white">سياسة الشحن والتوصيل</RouterLink></li>
+          <li><RouterLink to="/refund-policy" class="transition-colors hover:text-white">سياسة الاستبدال والاسترجاع</RouterLink></li>
+        </ul>
+        <p
+          v-if="pagesStore.pricingCurrencyNote"
+          class="mt-4 rounded-xl border border-[#C99A3E]/30 bg-white/5 px-3 py-2 text-xs leading-relaxed text-[#F3D58D]"
+        >
+          {{ pagesStore.pricingCurrencyNote }}
+        </p>
+      </div>
+
+      <div class="md:col-span-3">
         <h4 class="text-sm font-bold text-[#C99A3E]">التواصل والمقر</h4>
         <ul class="mt-3 space-y-2.5 text-sm text-white/80">
           <li v-if="addressText" class="flex items-start gap-2">
             <PhMapPin weight="fill" class="mt-0.5 shrink-0 text-[#C99A3E]" aria-hidden="true" />
-            <span>العنوان: {{ addressText }}</span>
+            <span>{{ addressText }}</span>
           </li>
           <li v-if="phoneNumber">
             <a :href="`tel:${phoneNumber}`" class="inline-flex items-center gap-2 transition-colors hover:text-white">
               <PhPhone weight="fill" class="text-[#C99A3E]" aria-hidden="true" />
-              <span>للتواصل: <span dir="ltr">{{ phoneNumber }}</span></span>
+              <span dir="ltr">{{ phoneNumber }}</span>
+            </a>
+          </li>
+          <li v-if="emailAddress">
+            <a :href="`mailto:${emailAddress}`" class="inline-flex items-center gap-2 transition-colors hover:text-white">
+              <PhEnvelopeSimple weight="fill" class="shrink-0 text-[#C99A3E]" aria-hidden="true" />
+              <span dir="ltr" class="break-all">{{ emailAddress }}</span>
             </a>
           </li>
         </ul>

@@ -8,6 +8,8 @@ const BookDetailView = () => import('@/views/BookDetailView.vue')
 const AuthView = () => import('@/views/AuthView.vue')
 const ProfileView = () => import('@/views/ProfileView.vue')
 const CheckoutView = () => import('@/views/CheckoutView.vue')
+const StaticPageView = () => import('@/views/StaticPageView.vue')
+const ContactUsView = () => import('@/views/ContactUsView.vue')
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -54,6 +56,40 @@ const router = createRouter({
       name: 'checkout',
       component: CheckoutView,
       meta: { title: 'إتمام الطلب | مكتبة دار القاضي' },
+    },
+    {
+      path: '/terms-and-conditions',
+      name: 'terms-and-conditions',
+      component: StaticPageView,
+      props: { slug: 'terms-and-conditions' },
+      meta: { title: 'الشروط والأحكام | مكتبة دار القاضي' },
+    },
+    {
+      path: '/delivery-policy',
+      name: 'delivery-policy',
+      component: StaticPageView,
+      props: { slug: 'delivery-policy' },
+      meta: { title: 'سياسة الشحن والتوصيل | مكتبة دار القاضي' },
+    },
+    {
+      path: '/refund-policy',
+      name: 'refund-policy',
+      component: StaticPageView,
+      props: { slug: 'refund-policy' },
+      meta: { title: 'سياسة الاستبدال والاسترجاع | مكتبة دار القاضي' },
+    },
+    {
+      path: '/about-us',
+      name: 'about-us',
+      component: StaticPageView,
+      props: { slug: 'about-us' },
+      meta: { title: 'عن المكتبة | مكتبة دار القاضي' },
+    },
+    {
+      path: '/contact-us',
+      name: 'contact-us',
+      component: ContactUsView,
+      meta: { title: 'تواصل معنا | مكتبة دار القاضي' },
     },
     {
       path: '/:pathMatch(.*)*',

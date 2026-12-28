@@ -23,21 +23,38 @@
       </template>
     </PageHeader>
 
-    <!-- Tabs -->
-    <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2">
-      <button
-        v-for="tab in tabs"
-        :key="tab.key"
-        type="button"
-        class="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors cursor-pointer"
-        :class="activeTab === tab.key
-          ? 'bg-[var(--crimson)] text-white shadow-sm'
-          : 'text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'"
-        @click="activeTab = tab.key"
-      >
-        <component :is="tab.icon" class="h-4 w-4" aria-hidden="true" />
-        <span>{{ $t(tab.label) }}</span>
-      </button>
+    <!-- Contextual Group Tabs (3 compact tabs for active section, instead of 9 crowded tabs) -->
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          v-for="tab in activeGroupTabs"
+          :key="tab.key"
+          type="button"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-colors cursor-pointer"
+          :class="activeTab === tab.key
+            ? 'bg-[var(--crimson)] text-white shadow-sm'
+            : 'text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'"
+          @click="selectTab(tab.key)"
+        >
+          <component :is="tab.icon" class="h-4 w-4" aria-hidden="true" />
+          <span>{{ $t(tab.label) }}</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
+        <button
+          v-for="group in tabGroups"
+          :key="group.key"
+          type="button"
+          class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer"
+          :class="activeGroupKey === group.key
+            ? 'bg-[var(--card)] text-[var(--text)] shadow-xs'
+            : 'text-[var(--muted)] hover:text-[var(--text)]'"
+          @click="selectTab(group.defaultTab)"
+        >
+          {{ $t(group.label) }}
+        </button>
+      </div>
     </div>
 
     <!-- Tab 1: Governorates -->
@@ -458,6 +475,12 @@
     <!-- Tab 5: Site Sections -->
     <StoreSectionsTab v-else-if="activeTab === 'sections'" />
 
+    <!-- Tab 6: Store Pages & Contact Us -->
+    <StorePagesTab v-else-if="activeTab === 'pages'" />
+
+    <!-- Tab 7: Store Contact Messages Inbox -->
+    <StoreContactMessagesTab v-else-if="activeTab === 'contactMessages'" />
+
     <!-- Tab 6: Shipping Companies -->
     <ShippingCompaniesTab v-else-if="activeTab === 'shippingCompanies'" @updated="loadShippingCompanies" />
 
@@ -866,9 +889,9 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { BarChart3, Eye, Landmark, LayoutGrid, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2, Truck } from 'lucide-vue-next';
+import { BarChart3, Eye, FileText, Landmark, LayoutGrid, Mail, MapPin, Package, Pencil, Plus, RefreshCw, SlidersHorizontal, TicketPercent, Trash2, Truck } from 'lucide-vue-next';
 import api from '../../services/api';
 import { useStoreNotificationsStore } from '../../stores/storeNotifications';
 import { formatDate } from '../../utils/date';
@@ -877,6 +900,8 @@ import AppModal from '../../components/ui/AppModal.vue';
 import AppDrawer from '../../components/ui/AppDrawer.vue';
 import FilterToolbar from '../../components/ui/FilterToolbar.vue';
 import StoreSectionsTab from '../../components/store/StoreSectionsTab.vue';
+import StorePagesTab from '../../components/store/StorePagesTab.vue';
+import StoreContactMessagesTab from '../../components/store/StoreContactMessagesTab.vue';
 import ShippingCompaniesTab from '../../components/store/ShippingCompaniesTab.vue';
 import ShippingRemittancesTab from '../../components/store/ShippingRemittancesTab.vue';
 import ShippingCollectionsReportTab from '../../components/store/ShippingCollectionsReportTab.vue';
@@ -885,23 +910,48 @@ import alert from '../../services/alert';
 const { t } = useI18n();
 
 const route = useRoute();
+const router = useRouter();
 const storeNotifications = useStoreNotificationsStore();
 
-const validTabs = ['governorates', 'coupons', 'orders', 'shippingCompanies', 'shippingRemittances', 'shippingReports', 'status', 'sections'];
+const validTabs = ['governorates', 'coupons', 'orders', 'shippingCompanies', 'shippingRemittances', 'shippingReports', 'status', 'sections', 'pages', 'contactMessages'];
 const initialTab = validTabs.includes(String(route.query.tab || ''))
   ? String(route.query.tab)
   : 'governorates';
 const activeTab = ref(initialTab);
 const tabs = [
-  { key: 'governorates', label: 'storeManagement.governoratesTab', icon: MapPin },
-  { key: 'coupons', label: 'storeManagement.couponsTab', icon: TicketPercent },
-  { key: 'orders', label: 'storeManagement.ordersTab', icon: Package },
-  { key: 'shippingCompanies', label: 'storeManagement.shippingCompaniesTab', icon: Truck },
-  { key: 'shippingRemittances', label: 'storeManagement.shippingRemittancesTab', icon: Landmark },
-  { key: 'shippingReports', label: 'storeManagement.shippingReportsTab', icon: BarChart3 },
-  { key: 'status', label: 'storeManagement.statusTab', icon: SlidersHorizontal },
-  { key: 'sections', label: 'storeManagement.sectionsTab', icon: LayoutGrid },
+  { key: 'orders', group: 'orders', label: 'storeManagement.ordersTab', icon: Package },
+  { key: 'governorates', group: 'orders', label: 'storeManagement.governoratesTab', icon: MapPin },
+  { key: 'coupons', group: 'orders', label: 'storeManagement.couponsTab', icon: TicketPercent },
+  { key: 'shippingCompanies', group: 'shipping', label: 'storeManagement.shippingCompaniesTab', icon: Truck },
+  { key: 'shippingRemittances', group: 'shipping', label: 'storeManagement.shippingRemittancesTab', icon: Landmark },
+  { key: 'shippingReports', group: 'shipping', label: 'storeManagement.shippingReportsTab', icon: BarChart3 },
+  { key: 'sections', group: 'website', label: 'storeManagement.sectionsTab', icon: LayoutGrid },
+  { key: 'pages', group: 'website', label: 'storeManagement.pagesTab', icon: FileText },
+  { key: 'contactMessages', group: 'website', label: 'storeManagement.contactMessagesTab', icon: Mail },
+  { key: 'status', group: 'website', label: 'storeManagement.statusTab', icon: SlidersHorizontal },
 ];
+
+const tabGroups = [
+  { key: 'orders', label: 'nav.storeOrdersSection', defaultTab: 'orders' },
+  { key: 'shipping', label: 'nav.storeShippingSection', defaultTab: 'shippingCompanies' },
+  { key: 'website', label: 'nav.storeWebsiteSection', defaultTab: 'sections' },
+];
+
+const activeGroupKey = computed(
+  () => tabs.find((item) => item.key === activeTab.value)?.group || 'orders'
+);
+
+const activeGroupTabs = computed(
+  () => tabs.filter((item) => item.group === activeGroupKey.value)
+);
+
+const selectTab = (tabKey) => {
+  if (!validTabs.includes(tabKey)) return;
+  activeTab.value = tabKey;
+  if (route.query.tab !== tabKey) {
+    router.replace({ query: { ...route.query, tab: tabKey } });
+  }
+};
 
 // Store status settings state
 const statusLoading = ref(false);

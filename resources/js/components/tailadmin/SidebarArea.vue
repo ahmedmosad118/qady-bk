@@ -338,12 +338,27 @@ const allNavPaths = computed(() =>
 
 function isItemActive(item) {
   if (!item?.to) return false;
+
+  if (item.to.includes('?')) {
+    const [targetPath, queryString] = item.to.split('?');
+    if (route.path !== targetPath) return false;
+    const params = new URLSearchParams(queryString);
+    for (const [key, val] of params.entries()) {
+      const currentVal = route.query[key];
+      if (key === 'tab' && !currentVal && val === 'governorates') {
+        continue;
+      }
+      if (String(currentVal ?? '') !== val) return false;
+    }
+    return true;
+  }
+
   if (route.path === item.to) return true;
   if (item.to === '/') return false;
   if (!route.path.startsWith(`${item.to}/`)) return false;
 
   return !allNavPaths.value.some(
-    (other) => other !== item.to && other.length > item.to.length && (route.path === other || route.path.startsWith(`${other}/`))
+    (other) => other !== item.to && !other.includes('?') && other.length > item.to.length && (route.path === other || route.path.startsWith(`${other}/`))
   );
 }
 

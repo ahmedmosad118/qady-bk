@@ -430,10 +430,19 @@ async function handleLogout() {
           </RouterLink>
 
           <RouterLink
-            :to="{ path: '/', hash: '#about' }"
+            to="/about-us"
             class="text-sm font-semibold transition-colors hover:text-[#9E1B32]"
+            :class="route.name === 'about-us' ? 'text-[#9E1B32]' : ''"
           >
             عن المكتبة
+          </RouterLink>
+
+          <RouterLink
+            to="/contact-us"
+            class="text-sm font-semibold transition-colors hover:text-[#9E1B32]"
+            :class="route.name === 'contact-us' ? 'text-[#9E1B32]' : ''"
+          >
+            تواصل معنا
           </RouterLink>
         </nav>
 
@@ -704,8 +713,20 @@ async function handleLogout() {
             >
               {{ catalog.categoriesLoading ? 'جارٍ التحميل...' : 'المزيد من الأقسام' }}
             </button>
-            <RouterLink :to="{ path: '/', hash: '#about' }" class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
-              عن المكتبة وفروعنا
+            <RouterLink to="/about-us" class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+              عن المكتبة
+            </RouterLink>
+            <RouterLink to="/contact-us" class="rounded-xl px-3 py-2 text-sm font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+              تواصل معنا
+            </RouterLink>
+            <RouterLink to="/terms-and-conditions" class="rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+              الشروط والأحكام
+            </RouterLink>
+            <RouterLink to="/delivery-policy" class="rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+              سياسة الشحن والتوصيل
+            </RouterLink>
+            <RouterLink to="/refund-policy" class="rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[#9E1B32]/10" @click="mobileOpen = false">
+              سياسة الاستبدال والاسترجاع
             </RouterLink>
 
             <div class="mt-3 grid grid-cols-2 gap-2 border-t pt-4" style="border-color: var(--rule);">

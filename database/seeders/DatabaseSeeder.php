@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             WarehouseSeeder::class,
             cateSeeder::class,
             PaymentMethodSeeder::class,
+            StorePagesSeeder::class,
         ]);
     }
 }
