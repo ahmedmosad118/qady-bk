@@ -1,12 +1,12 @@
 <script setup>
 import {
-  PhArrowLeft,
   PhArrowRight,
   PhCheckCircle,
   PhClock,
   PhCurrencyCircleDollar,
   PhEnvelopeSimple,
   PhMapPin,
+  PhNavigationArrow,
   PhPaperPlaneTilt,
   PhPhone,
   PhWhatsappLogo,
@@ -44,36 +44,21 @@ const whatsappHref = computed(() => {
   return digits ? `https://wa.me/${digits}` : ''
 })
 
-const mapEmbedSrc = computed(() => {
+const googleMapsHref = computed(() => {
   const rawUrl = String(contact.value.map_url || '').trim()
-  let query = String(contact.value.address || '').trim()
-
   if (rawUrl) {
     try {
       const parsed = new URL(rawUrl)
-      const isHttps = parsed.protocol === 'https:'
-      const isGoogleMapsHost = ['www.google.com', 'google.com', 'maps.google.com'].includes(parsed.hostname)
-
-      if (isHttps && isGoogleMapsHost && parsed.pathname.startsWith('/maps/embed')) {
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
         return parsed.toString()
       }
-
-      if (isHttps && isGoogleMapsHost) {
-        const qParam = parsed.searchParams.get('q') || parsed.searchParams.get('query')
-        if (qParam) {
-          query = qParam
-        }
-      }
     } catch {
-      // Fall back to address query
+      // Fall back to search link
     }
   }
 
-  if (!query) {
-    query = '29 Abdel Khalek Tharwat St, Downtown, Cairo, Egypt'
-  }
-
-  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&t=&z=16&ie=UTF8&iwloc=&output=embed`
+  const query = String(contact.value.address || '').trim() || '29 Abdel Khalek Tharwat St, Downtown, Cairo, Egypt'
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
 })
 
 const introText = computed(() => String(pageData.value?.content || '').trim())
@@ -452,34 +437,111 @@ onMounted(async () => {
               </div>
             </div>
 
-            <!-- Live Embedded Map Card -->
+            <!-- CSP-Safe Editorial Location Map Card (Zero External Iframe Blocking) -->
             <div
               class="overflow-hidden rounded-2xl border shadow-sm"
               style="border-color: var(--rule); background-color: var(--surface);"
             >
               <div class="flex items-center justify-between gap-2 border-b px-5 py-3.5" style="border-color: var(--rule);">
-                <h2 class="text-sm font-extrabold">موقع المكتبة على الخريطة</h2>
-                <a
-                  v-if="contact.map_url"
-                  :href="contact.map_url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 text-xs font-bold text-[#9E1B32] hover:underline"
+                <div class="flex items-center gap-2">
+                  <PhMapPin weight="fill" class="text-base text-[#9E1B32]" aria-hidden="true" />
+                  <h2 class="text-sm font-extrabold">موقع المكتبة على الخريطة</h2>
+                </div>
+                <span class="rounded-full bg-[#C99A3E]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#9A7121]">
+                  وسط البلد · القاهرة
+                </span>
+              </div>
+
+              <a
+                :href="googleMapsHref"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="فتح موقع مكتبة دار القاضي على خرائط جوجل"
+                class="group relative block h-64 w-full overflow-hidden"
+                style="background-color: #162133;"
+              >
+                <!-- Architectural Downtown Cairo Vector Map (100% Self-Contained, Never Blocked by CSP) -->
+                <svg
+                  viewBox="0 0 560 300"
+                  class="h-full w-full transition-transform duration-500 group-hover:scale-[1.03]"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
                 >
-                  <span>فتح في الخرائط</span>
-                  <PhArrowLeft class="text-xs" aria-hidden="true" />
-                </a>
-              </div>
-              <div class="h-64 w-full bg-black/5">
-                <iframe
-                  :src="mapEmbedSrc"
-                  title="موقع مكتبة دار القاضي على الخريطة"
-                  class="h-full w-full border-0"
-                  loading="lazy"
-                  referrerpolicy="no-referrer-when-downgrade"
-                  allowfullscreen
-                />
-              </div>
+                  <defs>
+                    <pattern id="qady-map-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+                      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+                    </pattern>
+                    <radialGradient id="qady-pin-glow" cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stop-color="#9E1B32" stop-opacity="0.55" />
+                      <stop offset="100%" stop-color="#9E1B32" stop-opacity="0" />
+                    </radialGradient>
+                  </defs>
+
+                  <rect width="560" height="300" fill="#162133" />
+                  <rect width="560" height="300" fill="url(#qady-map-grid)" />
+
+                  <!-- City Blocks -->
+                  <g fill="rgba(255,255,255,0.045)" stroke="rgba(201,154,62,0.14)" stroke-width="1">
+                    <rect x="24" y="22" width="110" height="72" rx="8" />
+                    <rect x="158" y="22" width="124" height="72" rx="8" />
+                    <rect x="310" y="22" width="114" height="72" rx="8" />
+                    <rect x="446" y="22" width="90" height="72" rx="8" />
+                    <rect x="24" y="138" width="110" height="86" rx="8" />
+                    <rect x="158" y="138" width="124" height="86" rx="8" />
+                    <rect x="310" y="138" width="114" height="86" rx="8" />
+                    <rect x="446" y="138" width="90" height="86" rx="8" />
+                  </g>
+
+                  <!-- Secondary Streets -->
+                  <g stroke="rgba(255,255,255,0.16)" stroke-linecap="round">
+                    <line x1="146" y1="0" x2="146" y2="300" stroke-width="8" />
+                    <line x1="296" y1="0" x2="296" y2="300" stroke-width="10" />
+                    <line x1="435" y1="0" x2="435" y2="300" stroke-width="8" />
+                    <line x1="0" y1="244" x2="560" y2="244" stroke-width="8" />
+                  </g>
+
+                  <!-- Main Avenue: Abdel Khalek Tharwat St. -->
+                  <line x1="0" y1="116" x2="560" y2="116" stroke="rgba(201,154,62,0.38)" stroke-width="16" />
+                  <line x1="0" y1="116" x2="560" y2="116" stroke="#C99A3E" stroke-width="2" stroke-dasharray="10 8" />
+
+                  <!-- Street & Landmark Labels -->
+                  <g fill="rgba(255,255,255,0.72)" font-family="IBM Plex Sans Arabic, sans-serif" font-size="11" font-weight="600">
+                    <text x="485" y="110" text-anchor="middle" fill="#F3D58D">شارع عبد الخالق ثروت</text>
+                    <text x="90" y="64" text-anchor="middle">دار القضاء العالي</text>
+                    <text x="220" y="64" text-anchor="middle">نقابة المحامين</text>
+                    <text x="366" y="185" text-anchor="middle">مترو جمال عبد الناصر</text>
+                  </g>
+
+                  <!-- Pulsing Pin Glow at Library Location -->
+                  <circle cx="296" cy="116" r="46" fill="url(#qady-pin-glow)" />
+                  <circle cx="296" cy="116" r="18" fill="rgba(158,27,50,0.35)" stroke="#F3D58D" stroke-width="1.5" />
+
+                  <!-- Main Pin -->
+                  <g transform="translate(296, 116)">
+                    <path d="M 0 -30 C -11 -30 -19 -22 -19 -11 C -19 2 0 18 0 18 C 0 18 19 2 19 -11 C 19 -22 11 -30 0 -30 Z" fill="#9E1B32" stroke="#FAF8F4" stroke-width="2.5" />
+                    <circle cx="0" cy="-11" r="6" fill="#F3D58D" />
+                  </g>
+                </svg>
+
+                <!-- Floating Library Label -->
+                <div class="pointer-events-none absolute inset-x-4 top-3 flex justify-center">
+                  <div class="inline-flex items-center gap-2 rounded-full border border-[#C99A3E]/50 bg-[#162133]/90 px-3.5 py-1 text-xs font-bold text-white shadow-lg backdrop-blur-sm">
+                    <span class="h-2 w-2 rounded-full bg-[#C99A3E]" />
+                    <span>مكتبة دار القاضي للإصدارات القانونية</span>
+                  </div>
+                </div>
+
+                <!-- Bottom Directions Bar -->
+                <div class="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-t from-[#0F1725]/95 via-[#0F1725]/85 to-transparent px-4 py-3.5 text-white">
+                  <p class="truncate text-xs font-semibold text-white/90">
+                    {{ contact.address || '29 شارع عبد الخالق ثروت – وسط البلد – القاهرة' }}
+                  </p>
+                  <span class="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#9E1B32] px-3.5 py-2 text-xs font-bold text-white shadow-md transition-colors group-hover:bg-[#7D1426]">
+                    <PhNavigationArrow weight="fill" class="text-sm" aria-hidden="true" />
+                    <span>الاتجاهات في جوجل</span>
+                  </span>
+                </div>
+              </a>
             </div>
           </div>
         </div>
